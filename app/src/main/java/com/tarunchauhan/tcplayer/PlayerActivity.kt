@@ -3,8 +3,12 @@ package com.tarunchauhan.tcplayer
 import android.app.Activity
 import android.media.AudioManager
 import android.os.Bundle
+import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.widget.*
+import androidx.media3.ui.AspectRatioFrameLayout
 import android.view.*
-import android.widget.Toast
+
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -16,13 +20,30 @@ class PlayerActivity : Activity() {
     private var player: ExoPlayer? = null
     private lateinit var view: PlayerView
     private var position = 0L
+    private var fast = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         view = PlayerView(this)
         view.setShowSubtitleButton(true)
-        setContentView(view)
+        val bar = LinearLayout(this)
+        fun button(name: String, action: () -> Unit) = bar.addView(TextView(this).apply {
+            text = name; textSize = 16f; setTextColor(Color.WHITE); setPadding(40, 40, 40, 40)
+            setOnClickListener { action() }
+        })
+        val modes = intArrayOf(AspectRatioFrameLayout.RESIZE_MODE_FIT, AspectRatioFrameLayout.RESIZE_MODE_ZOOM, AspectRatioFrameLayout.RESIZE_MODE_FILL)
+        var mode = 0
+        button("Fit / Crop / Stretch") { mode = (mode + 1) % 3; view.resizeMode = modes[mode] }
+        button("Rotate") {
+            requestedOrientation = if (resources.configuration.orientation == 2)
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { bar.visibility = it })
+        val root = FrameLayout(this)
+        root.addView(view)
+        root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+        setContentView(root)
         position = getPreferences(MODE_PRIVATE).getLong(intent.data.toString(), 0L)
         gestures()
     }
@@ -39,10 +60,15 @@ class PlayerActivity : Activity() {
             }
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean { view.performClick(); return true }
             override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (e.x > view.width / 3 && e.x < view.width * 2 / 3) {
+                    player?.let { if (it.isPlaying) it.pause() else it.play() }
+                    return true
+                }
                 val step = if (e.x > view.width / 2) 10000 else -10000
                 player?.let { it.seekTo(maxOf(0L, it.currentPosition + step)) }
                 return true
             }
+            override fun onLongPress(e: MotionEvent) { fast = true; player?.setPlaybackSpeed(2f) }
             override fun onScroll(a: MotionEvent?, b: MotionEvent, dx: Float, dy: Float): Boolean {
                 val change = dy / view.height
                 if (b.x > view.width / 2) {
@@ -55,7 +81,12 @@ class PlayerActivity : Activity() {
                 return true
             }
         })
-        view.setOnTouchListener { _, e -> detector.onTouchEvent(e) }
+        view.setOnTouchListener { _, e ->
+            if (fast && (e.action == MotionEvent.ACTION_UP || e.action == MotionEvent.ACTION_CANCEL)) {
+                fast = false; player?.setPlaybackSpeed(1f)
+            }
+            detector.onTouchEvent(e)
+        }
     }
 
     override fun onStart() {
