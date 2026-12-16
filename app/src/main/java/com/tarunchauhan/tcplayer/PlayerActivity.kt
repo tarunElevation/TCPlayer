@@ -1,6 +1,7 @@
 package com.tarunchauhan.tcplayer
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -12,7 +13,6 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -42,10 +42,8 @@ class PlayerActivity : Activity() {
     private var fast = false
     private var uriKey = ""
     private val ui = Handler(Looper.getMainLooper())
-
-    // Advanced state
-    private var seekStep = 10000L           // double-tap seek: 10s or 20s
-    private var speedIdx = 2                // 0.25x..4x
+    private var seekStep = 10000L
+    private var speedIdx = 2
     private val speeds = floatArrayOf(0.25f, 0.5f, 1f, 1.25f, 1.5f, 2f, 3f, 4f)
     private var loopA = -1L
     private var loopB = -1L
@@ -58,6 +56,8 @@ class PlayerActivity : Activity() {
     private var subtitleUri: Uri? = null
     private var sleepAt = 0L
     private var toastOverlay: TextView? = null
+    private var dlg: AlertDialog? = null
+    private val hideFlash = Runnable { toastOverlay?.visibility = ViewGroup.GONE }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -73,33 +73,34 @@ class PlayerActivity : Activity() {
         root.setBackgroundColor(0xFF0A0A0F.toInt())
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
 
-        // Bottom control bar (bold English, premium dark)
         val scroll = HorizontalScrollView(this)
         scroll.setHorizontalScrollBarEnabled(false)
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
         bar.setPadding(12, 8, 12, 8)
         bar.setBackgroundColor(0xCC0A0A0F.toInt())
-        fun chip(label: String, big: Boolean = false, action: () -> Unit) {
+        fun chip(label: String, action: () -> Unit) {
             val t = TextView(this)
             t.text = label
-            t.textSize = if (big) 15f else 13f
+            t.textSize = 13f
             t.setTextColor(Color.WHITE)
             t.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             t.setPadding(22, 14, 22, 14)
-            t.setBackgroundResource(android.R.drawable.dialog_holo_light_frame)
             t.setOnClickListener { action() }
             bar.addView(t)
         }
-        chip("SPEED", true) { cycleSpeed() }
-        chip("A-B LOOP", true) { abLoop() }
+        chip("SPEED") { cycleSpeed() }
+        chip("A-B LOOP") { abLoop() }
         chip("FIT/CROP/STRETCH") { resizeMode = (resizeMode + 1) % 3; view.resizeMode = modes[resizeMode]; flash(modeName()) }
         chip("ROTATE") {
             requestedOrientation = if (resources.configuration.orientation == 2)
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
-        chip("SEEK ${seekStep / 1000}s") { seekStep = if (seekStep == 10000L) 20000L else 10000L;
+        chip("SEEK ${seekStep / 1000}s") {
+            seekStep = if (seekStep == 10000L) 20000L else 10000L
             getSharedPreferences("mxtc_player", MODE_PRIVATE).edit().putLong("seek_step_$uriKey", seekStep).apply()
+            flash("DOUBLE-TAP SEEK: ${seekStep / 1000}s")
+        }
         chip("SUBTITLE") { pickSubtitle() }
         chip("SNAPSHOT") { snapshot() }
         chip("SLEEP") { sleepTimer() }
@@ -107,7 +108,6 @@ class PlayerActivity : Activity() {
         scroll.addView(bar)
         root.addView(scroll, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
 
-        // Gesture hint overlay
         toastOverlay = TextView(this)
         toastOverlay!!.textSize = 20f
         toastOverlay!!.setTextColor(Color.WHITE)
@@ -134,7 +134,6 @@ class PlayerActivity : Activity() {
             ui.postDelayed(hideFlash, 900)
         }
     }
-    private val hideFlash = Runnable { toastOverlay?.visibility = ViewGroup.GONE }
 
     private fun cycleSpeed() {
         speedIdx = (speedIdx + 1) % speeds.size
@@ -174,14 +173,17 @@ class PlayerActivity : Activity() {
             b.setTextColor(Color.WHITE)
             b.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             b.setPadding(0, 30, 0, 30)
-            b.setOnClickListener { sleepAt = System.currentTimeMillis() + opts[i] * 60000L; flash("SLEEP IN ${opts[i]} MIN"); dlg?.dismiss() }
+            b.setOnClickListener {
+                sleepAt = System.currentTimeMillis() + opts[i] * 60000L
+                flash("SLEEP IN ${opts[i]} MIN")
+                dlg?.dismiss()
+            }
             lay.addView(b)
         }
-        dlg = android.app.AlertDialog.Builder(this).setView(lay).create()
+        dlg = AlertDialog.Builder(this).setView(lay).create()
         dlg?.show()
         dlg?.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }
-    private var dlg: android.app.AlertDialog? = null
 
     private fun pickSubtitle() {
         try {
@@ -189,7 +191,9 @@ class PlayerActivity : Activity() {
             i.addCategory(Intent.CATEGORY_OPENABLE)
             i.type = "*/*"
             startActivityForResult(i, 7)
-        } catch (e: Exception) { Toast.makeText(this, "No file picker found", Toast.LENGTH_SHORT).show() }
+        } catch (e: Exception) {
+            Toast.makeText(this, "No file picker found", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
@@ -204,13 +208,14 @@ class PlayerActivity : Activity() {
 
     private fun snapshot() {
         val p = player ?: return
-        thread {
+        val vu = videoUri ?: return
+        Thread {
             try {
                 val r = MediaMetadataRetriever()
-                r.setDataSource(this, videoUri!!)
+                r.setDataSource(this, vu)
                 val bmp = r.getFrameAtTime(p.currentPosition * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
                 r.release()
-                if (bmp == null) { ui.post { flash("SNAPSHOT FAILED") }; return@thread }
+                if (bmp == null) { ui.post { flash("SNAPSHOT FAILED") }; return@Thread }
                 val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "MXTcPlayer")
                 dir.mkdirs()
                 val f = File(dir, "snap_" + System.currentTimeMillis() + ".jpg")
@@ -219,9 +224,8 @@ class PlayerActivity : Activity() {
             } catch (e: Exception) {
                 ui.post { flash("SNAPSHOT FAILED: ${e.message}") }
             }
-        }
+        }.start()
     }
-    private fun thread(body: () -> Unit) = kotlin.concurrent.thread(block = body)
 
     private fun gestures() {
         val audio = getSystemService(AUDIO_SERVICE) as AudioManager
@@ -233,11 +237,15 @@ class PlayerActivity : Activity() {
                 volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
                 return true
             }
-            override fun onSingleTapConfirmed(e: MotionEvent): Boolean { view.performClick(); return true }
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                view.performClick()
+                return true
+            }
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (e.x > view.width / 3 && e.x < view.width * 2 / 3) {
-                    player?.let { if (it.isPlaying) it.pause() else it.play() }
-                    flash(if (it.isPlaying) "PLAY" else "PAUSE")
+                    player?.let { it2 ->
+                        if (it2.isPlaying) { it2.pause(); flash("PAUSE") } else { it2.play(); flash("PLAY") }
+                    }
                     return true
                 }
                 val step = if (e.x > view.width / 2) seekStep else -seekStep
@@ -247,7 +255,11 @@ class PlayerActivity : Activity() {
                 }
                 return true
             }
-            override fun onLongPress(e: MotionEvent) { fast = true; player?.setPlaybackSpeed(2f); flash("2x SPEED") }
+            override fun onLongPress(e: MotionEvent) {
+                fast = true
+                player?.setPlaybackSpeed(2f)
+                flash("2x SPEED")
+            }
             override fun onScroll(a: MotionEvent?, b: MotionEvent, dx: Float, dy: Float): Boolean {
                 val change = dy / view.height
                 if (b.x > view.width / 2) {
@@ -264,7 +276,8 @@ class PlayerActivity : Activity() {
         })
         view.setOnTouchListener { _, e ->
             if (fast && (e.action == MotionEvent.ACTION_UP || e.action == MotionEvent.ACTION_CANCEL)) {
-                fast = false; player?.setPlaybackSpeed(speeds[speedIdx]); ui.post { hideFlash.run() }
+                fast = false
+                player?.setPlaybackSpeed(speeds[speedIdx])
             }
             detector.onTouchEvent(e)
         }
@@ -274,7 +287,7 @@ class PlayerActivity : Activity() {
         val u = videoUri ?: return
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         position = prefs.getLong(uriKey, 0L)
-        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true).setEnableMediaCodecVideoPassthrough(true)
+        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
         player?.release()
         player = ExoPlayer.Builder(this, renderers).build().also {
             view.player = it
@@ -288,7 +301,9 @@ class PlayerActivity : Activity() {
                 b.setSubtitleConfigurations(listOf(
                     MediaItem.SubtitleConfiguration.Builder(su)
                         .setMimeType(if (su.toString().contains(".vtt")) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
-                        .setLabel("Subtitle").setSelectionFlags(4).build()))
+                        .setLabel("Subtitle")
+                        .setSelectionFlags(4)
+                        .build()))
             }
             it.setMediaItem(b.build(), position)
             it.prepare()
