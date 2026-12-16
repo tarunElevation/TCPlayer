@@ -29,13 +29,13 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.parseColor("#12101C"))
         }
         val title = TextView(this).apply {
-            text = "TC Player   ⓘ"
+            text = "MXT Player   ⓘ"
             textSize = 24f
             setTextColor(Color.parseColor("#FFC247"))
             setPadding(40, 40, 40, 30)
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity).setTitle("About")
-                    .setMessage("TC Player 1.0\nBuild by Tarun Chauhan")
+                    .setMessage("MXT Player 1.0\nBuild by Tarun Chauhan")
                     .setPositiveButton("OK", null).show()
             }
         }
@@ -46,6 +46,7 @@ class MainActivity : Activity() {
         root.addView(title)
         root.addView(list)
         setContentView(root)
+        checkUpdate(this)
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(permission), 1)
     }

@@ -2,7 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
-    <application android:label="TC Player" android:icon="@mipmap/ic_launcher"
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <application android:label="MXT Player" android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -19,5 +20,6 @@
                 <data android:scheme="content" android:mimeType="video/*"/>
             </intent-filter>
         </activity>
+        <receiver android:name=".InstallReceiver" android:exported="false"/>
     </application>
 </manifest>
