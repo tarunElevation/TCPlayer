@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -18,134 +19,485 @@ import android.text.TextWatcher
 import android.text.format.DateUtils
 import android.util.LruCache
 import android.util.Size
-import android.view.*
-import android.widget.*
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
 
-class Video(val uri: Uri, val name: String, val info: String)
+data class VideoItem(
+    val uri: Uri,
+    val name: String,
+    val info: String,
+    val folderName: String,
+    val relativePath: String
+)
+
+data class FolderGroup(
+    val name: String,
+    val sampleUri: Uri,
+    val items: List<VideoItem>
+)
 
 class MainActivity : Activity() {
-    private var all = listOf<Video>()
-    private var shown = listOf<Video>()
+    private var allVideos = listOf<VideoItem>()
+    private var activeFolder: String? = null
+    private var activeCategory = "ALL"
+    private var viewModeFolders = true
     private var query = ""
-    private val thumbs = LruCache<Uri, Bitmap>(60)
+
+    private var folderRows = listOf<FolderGroup>()
+    private var videoRows = listOf<VideoItem>()
+
+    private val thumbs = LruCache<Uri, Bitmap>(64)
     private val worker = Executors.newFixedThreadPool(2)
     private val permission = if (Build.VERSION.SDK_INT >= 33)
         Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
 
+    private lateinit var folderBadgeTv: TextView
+    private lateinit var modeToggleBtn: TextView
+    private val categoryButtons = linkedMapOf<String, TextView>()
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun card(color: String) = GradientDrawable().apply {
-        setColor(Color.parseColor(color)); cornerRadius = dp(16).toFloat()
-    }
-    private fun label(size: Float, color: String) = TextView(this).apply {
-        textSize = size; setTextColor(Color.parseColor(color))
+
+    private fun squircle(bgHex: String, radiusDp: Int = 16, strokeHex: String? = null): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(bgHex))
+            cornerRadius = dp(radiusDp).toFloat()
+            if (strokeHex != null) setStroke(dp(1), Color.parseColor(strokeHex))
+        }
     }
 
-    private val adapter = object : BaseAdapter() {
-        override fun getCount() = shown.size
-        override fun getItem(i: Int) = shown[i]
-        override fun getItemId(i: Int) = i.toLong()
-        override fun getView(i: Int, old: View?, parent: ViewGroup): View {
-            val v = shown[i]
-            val image = ImageView(this@MainActivity).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = card("#2A2045"); clipToOutline = true
-                tag = v.uri
-                setImageBitmap(thumbs.get(v.uri))
-            }
-            if (thumbs.get(v.uri) == null && Build.VERSION.SDK_INT >= 29) worker.execute {
+    private fun makeText(sizeSp: Float, colorHex: String, bold: Boolean = false): TextView {
+        return TextView(this).apply {
+            textSize = sizeSp
+            setTextColor(Color.parseColor(colorHex))
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+    }
+
+    private fun loadThumb(image: ImageView, uri: Uri) {
+        val cached = thumbs.get(uri)
+        if (cached != null) {
+            image.setImageBitmap(cached)
+            return
+        }
+        image.setImageDrawable(null)
+        image.tag = uri
+        if (Build.VERSION.SDK_INT >= 29) {
+            worker.execute {
                 try {
-                    val b = contentResolver.loadThumbnail(v.uri, Size(320, 200), null)
-                    thumbs.put(v.uri, b)
-                    image.post { if (image.tag == v.uri) image.setImageBitmap(b) }
-                } catch (e: Exception) { }
+                    val bmp = contentResolver.loadThumbnail(uri, Size(320, 200), null)
+                    thumbs.put(uri, bmp)
+                    image.post {
+                        if (image.tag == uri) image.setImageBitmap(bmp)
+                    }
+                } catch (_: Exception) {
+                }
             }
-            val text = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), 0, 0, 0)
-                addView(label(15f, "#FFFFFF").apply { this.text = v.name; maxLines = 2 })
-                addView(label(12f, "#A78BFA").apply { this.text = v.info })
+        }
+    }
+
+    private val listAdapter = object : BaseAdapter() {
+        override fun getCount(): Int =
+            if (viewModeFolders && activeFolder == null && query.isBlank()) folderRows.size else videoRows.size
+
+        override fun getItem(position: Int): Any =
+            if (viewModeFolders && activeFolder == null && query.isBlank()) folderRows[position] else videoRows[position]
+
+        override fun getItemId(position: Int): Long = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            return if (viewModeFolders && activeFolder == null && query.isBlank()) {
+                buildFolderRow(folderRows[position])
+            } else {
+                buildVideoRow(videoRows[position])
             }
-            return LinearLayout(this@MainActivity).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(10), dp(10), dp(10))
-                background = card("#17151F")
-                addView(image, dp(112), dp(70))
-                addView(text)
-            }
+        }
+    }
+
+    private fun buildFolderRow(folder: FolderGroup): View {
+        val thumb = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = squircle("#221C35", 12)
+            clipToOutline = true
+        }
+        loadThumb(thumb, folder.sampleUri)
+
+        val badge = makeText(18f, "#FFC247", bold = true).apply {
+            text = "📁"
+            gravity = Gravity.CENTER
+            background = squircle("#242230", 10)
+        }
+
+        val thumbBox = android.widget.FrameLayout(this).apply {
+            addView(thumb, android.widget.FrameLayout.LayoutParams(dp(104), dp(66)))
+            addView(badge, android.widget.FrameLayout.LayoutParams(dp(28), dp(28), Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, dp(4), dp(4))
+            })
+        }
+
+        val infoCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+            addView(makeText(15.5f, "#FFFFFF", bold = true).apply {
+                text = folder.name
+                maxLines = 1
+            })
+            addView(makeText(12.5f, "#A78BFA").apply {
+                text = "${folder.items.size} videos"
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
+
+        val arrow = makeText(18f, "#8E8CA8", bold = true).apply {
+            text = "›"
+            setPadding(dp(6), 0, dp(4), 0)
+        }
+
+        return LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = squircle("#15141E", 16, "#252336")
+            addView(thumbBox)
+            addView(infoCol, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(arrow)
+        }
+    }
+
+    private fun buildVideoRow(video: VideoItem): View {
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = squircle("#221C35", 12)
+            clipToOutline = true
+        }
+        loadThumb(image, video.uri)
+
+        val text = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+            addView(makeText(15f, "#FFFFFF", bold = true).apply {
+                text = video.name
+                maxLines = 2
+            })
+            addView(makeText(12f, "#A78BFA").apply {
+                text = "${video.folderName}  •  ${video.info}"
+                maxLines = 1
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
+
+        return LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = squircle("#15141E", 16, "#252336")
+            addView(image, dp(112), dp(68))
+            addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         }
     }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
             setBackgroundColor(Color.parseColor("#0A0A0F"))
         }
-        val title = label(24f, "#FFC247").apply {
-            text = "MXTc Player   ⓘ"
-            setPadding(dp(16), dp(16), dp(16), dp(12))
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity).setTitle("About")
-                    .setMessage("MXTc Player\nBuild by Tarun Chauhan")
-                    .setPositiveButton("OK", null).show()
-            }
+
+        // Top Bar with Title + Separate Settings Squircle Icon
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(10))
         }
+        val titleTv = makeText(23f, "#FFC247", bold = true).apply {
+            text = "MXTc Player"
+        }
+        val settingsBtn = makeText(18f, "#FFFFFF", bold = true).apply {
+            text = "⚙"
+            gravity = Gravity.CENTER
+            background = squircle("#191824", 14, "#2C2940")
+            setOnClickListener { openSettingsDialog() }
+        }
+        topBar.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
+        topBar.addView(settingsBtn, LinearLayout.LayoutParams(dp(42), dp(42)))
+
+        // Search Box
         val search = EditText(this).apply {
-            hint = "Video search karein"; setSingleLine()
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
-            background = card("#17151F"); setPadding(dp(16), dp(12), dp(16), dp(12))
+            hint = "Search videos or folders..."
+            setSingleLine()
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#7E7B96"))
+            background = squircle("#15141E", 14, "#252336")
+            setPadding(dp(16), dp(11), dp(16), dp(11))
             addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(s: Editable) { query = s.toString(); filter() }
+                override fun afterTextChanged(s: Editable) {
+                    query = s.toString().trim()
+                    refreshLists()
+                }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
+
+        // Category Filter Pills (Recordings, Camera, Downloads, etc.)
+        val catScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(dp(12), dp(10), dp(12), dp(4))
+        }
+        val catRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val categories = listOf(
+            "ALL" to "All Videos",
+            "RECORDINGS" to "Recordings",
+            "CAMERA" to "Camera & Clips",
+            "DOWNLOADS" to "Downloads & Movies"
+        )
+        categories.forEach { (key, labelStr) ->
+            val pill = makeText(12.5f, "#CFCBE6", bold = true).apply {
+                text = labelStr
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener {
+                    activeCategory = key
+                    activeFolder = null
+                    updateCategoryStyles()
+                    refreshLists()
+                }
+            }
+            categoryButtons[key] = pill
+            catRow.addView(pill, LinearLayout.LayoutParams(-2, -2).apply {
+                rightMargin = dp(8)
+            })
+        }
+        catScroll.addView(catRow)
+        updateCategoryStyles()
+
+        // Sub-header: Active Folder / Back + Folders/Videos View Switcher
+        val subBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(4))
+        }
+        folderBadgeTv = makeText(13f, "#A78BFA", bold = true).apply {
+            text = "Folders"
+            setOnClickListener {
+                if (activeFolder != null) {
+                    activeFolder = null
+                    refreshLists()
+                }
+            }
+        }
+        modeToggleBtn = makeText(12f, "#FFC247", bold = true).apply {
+            text = "View: Folders"
+            background = squircle("#191824", 12, "#2C2940")
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener {
+                activeFolder = null
+                viewModeFolders = !viewModeFolders
+                modeToggleBtn.text = if (viewModeFolders) "View: Folders" else "View: All List"
+                refreshLists()
+            }
+        }
+        subBar.addView(folderBadgeTv, LinearLayout.LayoutParams(0, -2, 1f))
+        subBar.addView(modeToggleBtn)
+
         val list = ListView(this).apply {
-            divider = null; dividerHeight = dp(10)
-            setPadding(dp(12), dp(12), dp(12), dp(12)); clipToPadding = false
+            divider = null
+            dividerHeight = dp(10)
+            setPadding(dp(12), dp(8), dp(12), dp(14))
+            clipToPadding = false
+            adapter = listAdapter
+            setOnItemClickListener { _, _, position, _ ->
+                if (viewModeFolders && activeFolder == null && query.isBlank()) {
+                    activeFolder = folderRows[position].name
+                    refreshLists()
+                } else {
+                    val chosen = videoRows[position]
+                    startActivity(Intent(this@MainActivity, PlayerActivity::class.java).setData(chosen.uri))
+                }
+            }
         }
-        list.adapter = adapter
-        list.setOnItemClickListener { _, _, i, _ ->
-            startActivity(Intent(this, PlayerActivity::class.java).setData(shown[i].uri))
-        }
-        root.addView(title)
-        root.addView(search, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), 0, dp(12), 0) })
-        root.addView(list)
+
+        root.addView(topBar)
+        root.addView(search, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(12), 0, dp(12), 0)
+        })
+        root.addView(catScroll)
+        root.addView(subBar)
+        root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+
         checkUpdate(this)
-        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED)
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(permission), 1)
+        }
+    }
+
+    private fun updateCategoryStyles() {
+        categoryButtons.forEach { (key, btn) ->
+            val selected = key == activeCategory
+            btn.background = if (selected) squircle("#FFC247", 14) else squircle("#15141E", 14, "#252336")
+            btn.setTextColor(Color.parseColor(if (selected) "#0A0A0F" else "#CFCBE6"))
+        }
+    }
+
+    private fun openSettingsDialog() {
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        val curSeek = (prefs.getLong("seek_step", 10000L) / 1000L).toInt()
+        val options = arrayOf(
+            "Double-Tap Seek: 10s / 20s (Toggle)",
+            "App Info & Build Details",
+            "Check for App Update"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("MXTc Player Settings")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        val nextStep = if (curSeek == 10) 20000L else 10000L
+                        prefs.edit().putLong("seek_step", nextStep).apply()
+                        AlertDialog.Builder(this)
+                            .setMessage("Default double-tap seek set to ${nextStep / 1000}s")
+                            .setPositiveButton("OK", null).show()
+                    }
+                    1 -> {
+                        AlertDialog.Builder(this)
+                            .setTitle("About MXTc Player")
+                            .setMessage("MXTc Player (${BuildConfig.VERSION_NAME})\nBuild by Tarun Chauhan")
+                            .setPositiveButton("OK", null).show()
+                    }
+                    2 -> checkUpdate(this)
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     override fun onResume() {
         super.onResume()
-        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) load()
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            loadVideos()
+        }
     }
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
-        if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) load()
+        if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            loadVideos()
+        }
     }
 
-    private fun filter() {
-        shown = all.filter { it.name.contains(query, true) }
-        adapter.notifyDataSetChanged()
+    private fun matchesCategory(item: VideoItem): Boolean {
+        val pathLower = "${item.relativePath}/${item.folderName}".lowercase(Locale.ROOT)
+        return when (activeCategory) {
+            "RECORDINGS" -> pathLower.contains("record") || pathLower.contains("rec")
+            "CAMERA" -> pathLower.contains("dcim") || pathLower.contains("camera") ||
+                pathLower.contains("whatsapp") || pathLower.contains("snapchat") || pathLower.contains("instagram")
+            "DOWNLOADS" -> pathLower.contains("download") || pathLower.contains("movie") ||
+                pathLower.contains("telegram") || pathLower.contains("series")
+            else -> true
+        }
     }
 
-    private fun load() {
-        val found = ArrayList<Video>()
-        val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        val cols = arrayOf("_id", "_display_name", "duration", "width", "height")
-        contentResolver.query(base, cols, null, null, "date_added DESC")?.use { c ->
-            while (c.moveToNext()) {
-                val px = maxOf(c.getInt(3), c.getInt(4))
-                val q = when { px >= 7680 -> "  •  8K"; px >= 3840 -> "  •  4K"; px >= 1920 -> "  •  HD"; else -> "" }
-                found.add(Video(ContentUris.withAppendedId(base, c.getLong(0)), c.getString(1) ?: "Video",
-                    DateUtils.formatElapsedTime(c.getLong(2) / 1000) + q))
+    private fun refreshLists() {
+        val catFiltered = allVideos.filter { matchesCategory(it) }
+        val searched = if (query.isBlank()) {
+            catFiltered
+        } else {
+            catFiltered.filter {
+                it.name.contains(query, true) || it.folderName.contains(query, true)
             }
         }
-        all = found
-        filter()
+
+        val grouped = searched.groupBy { it.folderName }
+            .map { (fName, list) -> FolderGroup(fName, list.first().uri, list) }
+            .sortedByDescending { it.items.size }
+
+        folderRows = grouped
+        videoRows = if (activeFolder != null && query.isBlank()) {
+            searched.filter { it.folderName == activeFolder }
+        } else {
+            searched
+        }
+
+        folderBadgeTv.text = when {
+            activeFolder != null -> "← Back  |  Folder: $activeFolder (${videoRows.size})"
+            viewModeFolders && query.isBlank() -> "Folders (${folderRows.size})"
+            else -> "Videos (${videoRows.size})"
+        }
+        listAdapter.notifyDataSetChanged()
+    }
+
+    private fun loadVideos() {
+        val found = ArrayList<VideoItem>()
+        val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val cols = if (Build.VERSION.SDK_INT >= 29) {
+            arrayOf(
+                MediaStore.Video.Media._ID,
+                MediaStore.Video.Media.DISPLAY_NAME,
+                MediaStore.Video.Media.DURATION,
+                MediaStore.Video.Media.WIDTH,
+                MediaStore.Video.Media.HEIGHT,
+                MediaStore.Video.Media.RELATIVE_PATH
+            )
+        } else {
+            arrayOf(
+                MediaStore.Video.Media._ID,
+                MediaStore.Video.Media.DISPLAY_NAME,
+                MediaStore.Video.Media.DURATION,
+                MediaStore.Video.Media.WIDTH,
+                MediaStore.Video.Media.HEIGHT,
+                MediaStore.Video.Media.DATA
+            )
+        }
+
+        contentResolver.query(base, cols, null, null, "${MediaStore.Video.Media.DATE_ADDED} DESC")?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val name = c.getString(1) ?: "Video"
+                val durMs = c.getLong(2)
+                val px = maxOf(c.getInt(3), c.getInt(4))
+                val rawPath = c.getString(5) ?: ""
+
+                val relPath = if (Build.VERSION.SDK_INT >= 29) {
+                    rawPath.trim('/')
+                } else {
+                    File(rawPath).parent ?: "Videos"
+                }
+                val folderName = if (Build.VERSION.SDK_INT >= 29) {
+                    relPath.split("/").lastOrNull { it.isNotBlank() } ?: "Internal Storage"
+                } else {
+                    File(rawPath).parentFile?.name?.takeIf { it.isNotBlank() } ?: "Internal Storage"
+                }
+
+                val q = when {
+                    px >= 7680 -> "  •  8K"
+                    px >= 3840 -> "  •  4K"
+                    px >= 1920 -> "  •  HD"
+                    else -> ""
+                }
+                val info = DateUtils.formatElapsedTime(durMs / 1000) + q
+                found.add(
+                    VideoItem(
+                        uri = ContentUris.withAppendedId(base, id),
+                        name = name,
+                        info = info,
+                        folderName = folderName,
+                        relativePath = relPath
+                    )
+                )
+            }
+        }
+        allVideos = found
+        refreshLists()
     }
 }
