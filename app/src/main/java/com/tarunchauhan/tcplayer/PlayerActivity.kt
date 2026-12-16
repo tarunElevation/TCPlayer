@@ -33,7 +33,6 @@ import android.widget.Toast
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -203,6 +202,231 @@ class PlayerActivity : Activity() {
         initPlayer()
         setupGestures()
         ui.postDelayed(tickerRunnable, 400L)
+    }
+
+    private fun initPlayer() {
+        releasePlayer()
+        val exo = ExoPlayer.Builder(this).build()
+        player = exo
+        playerView.player = exo
+        exo.setPlaybackSpeed(speeds[speedIndex])
+        exo.setMediaItem(buildMediaItem(videoUri!!, subtitleUri))
+
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        val savedPos = prefs.getLong("pos_$uriKey", 0L)
+        if (savedPos > 1500L) {
+            exo.seekTo(savedPos)
+            showHud("RESUMED ${formatMs(savedPos)}")
+        }
+        exo.prepare()
+        exo.playWhenReady = true
+    }
+
+    private fun buildMediaItem(vUri: Uri, subUri: Uri?): MediaItem {
+        val builder = MediaItem.Builder().setUri(vUri)
+        if (subUri != null) {
+            val lower = (subUri.lastPathSegment ?: subUri.toString()).lowercase(Locale.ROOT)
+            val mime = when {
+                lower.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+                lower.endsWith(".ssa") || lower.endsWith(".ass") -> MimeTypes.TEXT_SSA
+                lower.endsWith(".ttml") -> MimeTypes.APPLICATION_TTML
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
+            val subCfg = MediaItem.SubtitleConfiguration.Builder(subUri)
+                .setMimeType(mime)
+                .setLanguage("en")
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            builder.setSubtitleConfigurations(listOf(subCfg))
+        }
+        return builder.build()
+    }
+
+    private fun toggleTouchLock(lock: Boolean) {
+        isTouchLocked = lock
+        if (lock) {
+            playerView.useController = false
+            controlDock.visibility = View.GONE
+            unlockPill.visibility = View.VISIBLE
+            showHud("TOUCH LOCKED")
+        } else {
+            playerView.useController = true
+            playerView.showController()
+            controlDock.visibility = View.VISIBLE
+            unlockPill.visibility = View.GONE
+            showHud("TOUCH UNLOCKED")
+        }
+    }
+
+    private fun showAudioSubtitleDialog() {
+        val exo = player ?: return
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        exo.currentTracks.groups.forEach { group ->
+            if (group.type == C.TRACK_TYPE_AUDIO) {
+                for (tIdx in 0 until group.length) {
+                    val fmt = group.getTrackFormat(tIdx)
+                    val label = fmt.label ?: "Track ${tIdx + 1}"
+                    val active = if (group.isTrackSelected(tIdx)) " ✓" else ""
+                    items.add("🎧 Audio: $label (${fmt.language ?: "und"})$active" to {
+                        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx)).build()
+                        showHud("AUDIO: $label")
+                    })
+                }
+            } else if (group.type == C.TRACK_TYPE_TEXT) {
+                for (tIdx in 0 until group.length) {
+                    val fmt = group.getTrackFormat(tIdx)
+                    val label = fmt.label ?: "Sub ${tIdx + 1}"
+                    val active = if (group.isTrackSelected(tIdx)) " ✓" else ""
+                    items.add("💬 Subtitle: $label (${fmt.language ?: "und"})$active" to {
+                        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx)).build()
+                        showHud("SUBTITLE: $label")
+                    })
+                }
+            }
+        }
+        items.add("🚫 Disable Subtitles" to {
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            showHud("SUBTITLES OFF")
+        })
+        items.add("📂 Load External Subtitle (.srt / .vtt / .ass)" to { pickExternalSubtitle() })
+
+        AlertDialog.Builder(this)
+            .setTitle("Audio & Subtitles")
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second.invoke() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun pickExternalSubtitle() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            startActivityForResult(intent, 707)
+        } catch (_: Exception) {
+            Toast.makeText(this, "File picker unavailable", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 707 && resultCode == RESULT_OK && data?.data != null) {
+            val picked = data.data!!
+            try { contentResolver.takePersistableUriPermission(picked, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            subtitleUri = picked
+            initPlayer()
+            showHud("EXTERNAL SUBTITLE LOADED")
+        }
+    }
+
+    private fun enterPiP() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val p = player
+            val w = p?.videoSize?.width?.takeIf { it > 0 } ?: 16
+            val h = p?.videoSize?.height?.takeIf { it > 0 } ?: 9
+            val clampedH = h.coerceIn((w * 0.42f).toInt().coerceAtLeast(1), (w * 2.35f).toInt().coerceAtLeast(1))
+            enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(w, clampedH)).build())
+        } else {
+            Toast.makeText(this, "PiP requires Android 8.0+", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            playerView.useController = false
+            controlDock.visibility = View.GONE
+            unlockPill.visibility = View.GONE
+            hudBadge?.visibility = View.GONE
+        } else if (!isTouchLocked) {
+            playerView.useController = true
+            controlDock.visibility = View.VISIBLE
+        }
+    }
+
+    private fun cycleSpeed() {
+        speedIndex = (speedIndex + 1) % speeds.size
+        val sp = speeds[speedIndex]
+        player?.setPlaybackSpeed(sp)
+        showHud("SPEED: ${sp}x")
+    }
+
+    private fun toggleAbLoop() {
+        val pos = player?.currentPosition ?: 0L
+        when {
+            loopA < 0 -> { loopA = pos; loopB = -1L; showHud("LOOP START A: ${formatMs(pos)}") }
+            loopB < 0 -> if (pos <= loopA) { loopA = pos; showHud("LOOP START A: ${formatMs(pos)}") }
+                         else { loopB = pos; showHud("A-B LOOP: ${formatMs(loopA)} - ${formatMs(loopB)}") }
+            else -> { loopA = -1L; loopB = -1L; showHud("A-B LOOP CLEARED") }
+        }
+    }
+
+    private fun cycleResize() {
+        resizeIndex = (resizeIndex + 1) % resizeModes.size
+        playerView.resizeMode = resizeModes[resizeIndex]
+        showHud("ASPECT: " + when (resizeIndex) { 0 -> "FIT"; 1 -> "CROP / ZOOM"; else -> "STRETCH" })
+    }
+
+    private fun toggleOrientation() {
+        requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    private fun seekRelative(deltaMs: Long) {
+        val p = player ?: return
+        val target = (p.currentPosition + deltaMs).coerceIn(0L, p.duration.coerceAtLeast(0L))
+        p.seekTo(target)
+        showHud("${if (deltaMs >= 0) "+" else "-"}${abs(deltaMs) / 1000}s (${formatMs(target)})")
+    }
+
+    private fun takeSnapshot() {
+        val p = player ?: return
+        val vu = videoUri ?: return
+        val posUs = p.currentPosition * 1000L
+        Thread {
+            try {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(this, vu)
+                val bmp: Bitmap? = retriever.getFrameAtTime(posUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                retriever.release()
+                if (bmp == null) { ui.post { showHud("SNAPSHOT FAILED") }; return@Thread }
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "MXTcPlayer").apply { mkdirs() }
+                val outFile = File(dir, "mxtc_${System.currentTimeMillis()}.jpg")
+                FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                ui.post { showHud("SAVED: ${outFile.name}") }
+            } catch (_: Exception) { ui.post { showHud("SNAPSHOT ERROR") } }
+        }.start()
+    }
+
+    private fun openSleepDialog() {
+        if (sleepAtMs > 0L) { sleepAtMs = 0L; showHud("SLEEP TIMER OFF"); return }
+        val labels = arrayOf("15 Minutes", "30 Minutes", "45 Minutes", "60 Minutes")
+        val mins = longArrayOf(15L, 30L, 45L, 60L)
+        activeDialog?.dismiss()
+        activeDialog = AlertDialog.Builder(this)
+            .setTitle("Sleep Timer")
+            .setItems(labels) { _, which ->
+                sleepAtMs = System.currentTimeMillis() + mins[which] * 60_000L
+                showHud("SLEEP IN ${mins[which]} MIN")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showHud(msg: String) {
+        ui.post {
+            hudBadge?.text = msg
+            hudBadge?.visibility = View.VISIBLE
+            ui.removeCallbacks(hideHudRunnable)
+            ui.postDelayed(hideHudRunnable, 950L)
+        }
     }
 
     private fun formatMs(ms: Long): String {
