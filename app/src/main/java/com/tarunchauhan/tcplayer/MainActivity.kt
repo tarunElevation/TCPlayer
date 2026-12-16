@@ -29,13 +29,13 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.parseColor("#12101C"))
         }
         val title = TextView(this).apply {
-            text = "MXT Player   ⓘ"
+            text = "MX TC Player   ⓘ"
             textSize = 24f
             setTextColor(Color.parseColor("#FFC247"))
             setPadding(40, 40, 40, 30)
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity).setTitle("About")
-                    .setMessage("MXT Player 1.0\nBuild by Tarun Chauhan")
+                    .setMessage("MX TC Player 1.0\nBuild by Tarun Chauhan")
                     .setPositiveButton("OK", null).show()
             }
         }
