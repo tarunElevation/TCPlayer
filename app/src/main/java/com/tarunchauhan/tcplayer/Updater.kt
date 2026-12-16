@@ -2,160 +2,221 @@ package com.tarunchauhan.tcplayer
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInstaller
-import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
 import android.view.View
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.content.FileProvider
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.concurrent.thread
 
-object U {
-    val BG = 0xFF0A0A0F.toInt()
-    val ACCENT = 0xFF7C3AED.toInt()
-    val GOLD = 0xFFFFC247.toInt()
-    val TXT = 0xFFF5F5FA.toInt()
-    val DIM = 0xFF9A9AA8.toInt()
-}
+fun checkUpdate(activity: Activity) {
+    val repo = BuildConfig.REPO.trim()
+    if (repo.isEmpty()) return
 
-var updDialog: AlertDialog? = null
-var updBar: ProgressBar? = null
-var updPct: TextView? = null
-var updStep: TextView? = null
-val updUi = Handler(Looper.getMainLooper())
+    val ui = Handler(Looper.getMainLooper())
+    fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
 
-private fun updDp(a: Activity, x: Int) = (x * a.resources.displayMetrics.density).toInt()
-
-private fun updTv(a: Activity, t: String, size: Float, color: Int): TextView {
-    val v = TextView(a)
-    v.text = t
-    v.textSize = size
-    v.setTextColor(color)
-    v.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-    return v
-}
-
-private fun updShow(a: Activity, title: String, msg: String, btn: String?, act: Runnable?) {
-    updDialog?.dismiss()
-    val root = LinearLayout(a)
-    root.orientation = LinearLayout.VERTICAL
-    root.setPadding(updDp(a, 22), updDp(a, 20), updDp(a, 22), updDp(a, 18))
-    val p1 = LinearLayout.LayoutParams(-1, -2)
-    root.addView(updTv(a, title, 18f, U.GOLD), p1)
-    updStep = updTv(a, msg, 13f, U.DIM)
-    val p2 = LinearLayout.LayoutParams(-1, -2)
-    p2.topMargin = updDp(a, 8)
-    root.addView(updStep!!, p2)
-    updBar = ProgressBar(a)
-    updBar!!.isIndeterminate = true
-    updBar!!.progressTintList = ColorStateList.valueOf(U.ACCENT)
-    p2.topMargin = updDp(a, 12)
-    root.addView(updBar!!, p2)
-    updPct = updTv(a, "", 15f, U.TXT)
-    p2.topMargin = updDp(a, 8)
-    root.addView(updPct!!, p2)
-    if (btn != null) {
-        val b = Button(a)
-        b.text = btn
-        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        b.setTextColor(0xFFFFFFFF.toInt())
-        b.backgroundTintList = ColorStateList.valueOf(U.ACCENT)
-        b.setOnClickListener { act?.run() }
-        p2.topMargin = updDp(a, 12)
-        root.addView(b, p2)
+    val boxBg = GradientDrawable().apply {
+        setColor(Color.parseColor("#14131E"))
+        cornerRadius = dp(18).toFloat()
+        setStroke(dp(1), Color.parseColor("#2E2B45"))
     }
-    val d = AlertDialog.Builder(a).setView(root).setCancelable(false).create()
-    updDialog = d
-    d.show()
-    d.window?.setBackgroundDrawable(ColorDrawable(U.BG))
-}
 
-fun checkUpdate(a: Activity) = thread {
-    a.runOnUiThread { updShow(a, "CHECKING FOR UPDATES", "Contacting GitHub...", null, null) }
-    try {
-        val c = URL("https://api.github.com/repos/${BuildConfig.REPO}/releases/latest").openConnection() as HttpURLConnection
-        c.connectTimeout = 15000
-        c.readTimeout = 15000
-        c.setRequestProperty("User-Agent", "MXTcPlayer")
-        val json = JSONObject(c.inputStream.bufferedReader().readText())
-        c.disconnect()
-        val latest = json.getString("tag_name").removePrefix("v").toInt()
-        val apk = json.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
-        if (latest > BuildConfig.VERSION_CODE) a.runOnUiThread {
-            updShow(a, "NEW UPDATE AVAILABLE", "Version 1.$latest is ready.", "UPDATE NOW") { install(a, apk) }
-        } else a.runOnUiThread {
-            updShow(a, "YOU ARE UP TO DATE", "MXTc Player is already the latest version.", "OK") { updDialog?.dismiss() }
+    val box = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        background = boxBg
+        setPadding(dp(20), dp(18), dp(20), dp(18))
+    }
+
+    val titleTv = TextView(activity).apply {
+        text = "Checking for Update..."
+        textSize = 17f
+        setTextColor(Color.parseColor("#FFC247"))
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    val statusTv = TextView(activity).apply {
+        text = "Connecting to release server"
+        textSize = 13.5f
+        setTextColor(Color.parseColor("#D5D2E8"))
+        setPadding(0, dp(8), 0, dp(10))
+    }
+
+    val pctTv = TextView(activity).apply {
+        text = ""
+        textSize = 15f
+        setTextColor(Color.parseColor("#6EE7B7"))
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.END
+        visibility = View.GONE
+    }
+
+    val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+        isIndeterminate = true
+        max = 100
+        progress = 0
+    }
+
+    val actionBtn = TextView(activity).apply {
+        text = "Close"
+        textSize = 14f
+        setTextColor(Color.parseColor("#0A0A0F"))
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#FFC247"))
+            cornerRadius = dp(12).toFloat()
         }
-    } catch (e: Exception) {
-        a.runOnUiThread { updShow(a, "UPDATE CHECK FAILED", "Could not reach GitHub.", "OK") { updDialog?.dismiss() } }
+        setPadding(dp(16), dp(11), dp(16), dp(11))
     }
-}
 
-private fun install(a: Activity, url: String) {
-    a.runOnUiThread {
-        updStep?.text = "Downloading update..."
-        updBar?.isIndeterminate = false
-        updBar?.progress = 0
-    }
-    thread {
-        try {
-            val inst = a.packageManager.packageInstaller
-            val id = inst.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
-            inst.openSession(id).use { s ->
-                s.openWrite("app", 0, -1).use { out ->
-                    val cn = URL(url).openConnection() as HttpURLConnection
-                    cn.connectTimeout = 20000
-                    cn.readTimeout = 20000
-                    val total = cn.contentLengthLong
-                    val inp = cn.inputStream
-                    val buf = ByteArray(16384)
-                    var done = 0L
-                    while (true) {
-                        val n = inp.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        done += n
-                        if (total > 0) {
-                            val pct = (done * 100 / total).toInt()
-                            updUi.post {
-                                updBar?.progress = pct
-                                updPct?.text = "$pct%  (${done / 1048576} / ${total / 1048576} MB)"
-                            }
-                        } else updUi.post { updPct?.text = "${done / 1048576} MB downloaded" }
-                    }
-                    inp.close()
-                    cn.disconnect()
-                    s.fsync(out)
+    box.addView(titleTv)
+    box.addView(statusTv)
+    box.addView(pctTv)
+    box.addView(bar, LinearLayout.LayoutParams(-1, dp(14)).apply { topMargin = dp(4); bottomMargin = dp(14) })
+    box.addView(actionBtn, LinearLayout.LayoutParams(-1, -2))
+
+    val dialog = AlertDialog.Builder(activity)
+        .setView(box)
+        .setCancelable(false)
+        .create()
+
+    actionBtn.setOnClickListener { dialog.dismiss() }
+    dialog.show()
+    dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+    fun triggerApkInstall(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
+            ui.post {
+                titleTv.text = "Permission Required"
+                statusTv.text = "Allow 'Install unknown apps' for MXTc Player, then tap Install."
+                bar.visibility = View.GONE
+                actionBtn.text = "Open Settings"
+                actionBtn.setOnClickListener {
+                    activity.startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).setData(Uri.parse("package:${activity.packageName}"))
+                    )
                 }
-                updUi.post { updStep?.text = "Installing..." ; updBar?.isIndeterminate = true ; updPct?.text = "" }
-                val pi = PendingIntent.getBroadcast(a, id, Intent(a, InstallReceiver::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-                s.commit(pi.intentSender)
             }
-        } catch (e: Exception) {
-            updUi.post { updShow(a, "UPDATE FAILED", "Error: ${e.message}", "OK") { updDialog?.dismiss() } }
+            return
         }
+        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apkFile)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        activity.startActivity(intent)
     }
-}
 
-class InstallReceiver : BroadcastReceiver() {
-    @Suppress("DEPRECATION")
-    override fun onReceive(c: Context, i: Intent) {
-        if (i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            val ask = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-            c.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    Thread {
+        try {
+            val apiUrl = URL("https://api.github.com/repos/$repo/releases/latest")
+            val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
+                setRequestProperty("Accept", "application/vnd.github+json")
+                connectTimeout = 10000
+                readTimeout = 10000
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val json = JSONObject(body)
+            val tag = json.optString("tag_name", "").removePrefix("v")
+            val assets = json.optJSONArray("assets")
+            var apkUrl = ""
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val a = assets.optJSONObject(i)
+                    val dl = a?.optString("browser_download_url", "") ?: ""
+                    if (dl.endsWith(".apk")) { apkUrl = dl; break }
+                }
+            }
+
+            if (tag.isEmpty() || apkUrl.isEmpty() || tag == BuildConfig.VERSION_NAME) {
+                ui.post {
+                    titleTv.text = "You Are Up to Date"
+                    statusTv.text = "Current version: ${BuildConfig.VERSION_NAME}"
+                    bar.visibility = View.GONE
+                    pctTv.visibility = View.GONE
+                    actionBtn.text = "OK"
+                }
+                return@Thread
+            }
+
+            ui.post {
+                titleTv.text = "Updating to v$tag"
+                statusTv.text = "Downloading update..."
+                bar.isIndeterminate = false
+                bar.progress = 0
+                pctTv.visibility = View.VISIBLE
+                pctTv.text = "0%"
+                actionBtn.text = "Hide"
+            }
+
+            val outDir = File(activity.cacheDir, "updates").apply { mkdirs() }
+            val apkFile = File(outDir, "mxtc_update.apk")
+            val dlConn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 30000
+            }
+            val total = dlConn.contentLength.toLong()
+            var readSoFar = 0L
+            var lastPct = -1
+
+            dlConn.inputStream.use { input ->
+                FileOutputStream(apkFile).use { out ->
+                    val buf = ByteArray(8192)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        readSoFar += n
+                        if (total > 0L) {
+                            val pct = ((readSoFar * 100L) / total).toInt().coerceIn(0, 100)
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                ui.post {
+                                    bar.progress = pct
+                                    pctTv.text = "$pct%"
+                                    statusTv.text = "Downloading: ${readSoFar / 1024} KB / ${total / 1024} KB"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            dlConn.disconnect()
+
+            ui.post {
+                titleTv.text = "Download Complete (100%)"
+                statusTv.text = "Launching installer..."
+                bar.progress = 100
+                pctTv.text = "100%"
+                actionBtn.text = "Install Now"
+                actionBtn.setOnClickListener { triggerApkInstall(apkFile) }
+            }
+            triggerApkInstall(apkFile)
+        } catch (e: Exception) {
+            ui.post {
+                titleTv.text = "Update Check Failed"
+                statusTv.text = e.message ?: "Network error"
+                bar.visibility = View.GONE
+                pctTv.visibility = View.GONE
+                actionBtn.text = "Close"
+            }
         }
-    }
+    }.start()
 }
