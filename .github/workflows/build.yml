@@ -1,10 +1,13 @@
 name: Build APK
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,12 +15,34 @@ jobs:
       KEY_PASS: ${{ secrets.KEY_PASS }}
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.11.1' }
-      - run: echo "${{ secrets.KEYSTORE }}" | base64 -d > app/release.jks
-      - run: gradle assembleRelease
-      - run: gh release create "v$GITHUB_RUN_NUMBER" app/build/outputs/apk/release/app-release.apk --title "MXTc Player 1.$GITHUB_RUN_NUMBER" --notes "Update"
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Configure signing
+        run: echo "${{ secrets.KEYSTORE }}" | base64 -d > app/release.jks
+
+      - name: Build APK
+        run: gradle assembleRelease
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TCPlayer-APK
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$GITHUB_RUN_NUMBER" app/build/outputs/apk/release/app-release.apk \
+            --title "MXTc Player 1.$GITHUB_RUN_NUMBER" \
+            --notes "TCPlayer APK Release"
