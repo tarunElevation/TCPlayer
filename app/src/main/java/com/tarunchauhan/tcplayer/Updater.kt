@@ -3,220 +3,270 @@ package com.tarunchauhan.tcplayer
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.view.Gravity
-import android.view.View
-import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
+import kotlin.concurrent.thread
+
+private val updateHandler = Handler(Looper.getMainLooper())
+
+private fun normalizeVersion(value: String): List<Int> {
+    var v = value.trim().removePrefix("v").removePrefix("V")
+    if (v.matches(Regex("\\d+"))) v = "1.$v"
+    return v.split(".", "-", "+").mapNotNull { it.toIntOrNull() }
+}
+
+private fun compareVersions(first: String, second: String): Int {
+    val a = normalizeVersion(first)
+    val b = normalizeVersion(second)
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val x = a.getOrElse(i) { 0 }
+        val y = b.getOrElse(i) { 0 }
+        if (x != y) return x.compareTo(y)
+    }
+    return 0
+}
+
+private fun readableMB(bytes: Long): String =
+    String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
 
 fun checkUpdate(activity: Activity) {
-    val repo = BuildConfig.REPO.trim()
-    if (repo.isEmpty()) return
+    if (activity.isFinishing || activity.isDestroyed) return
 
-    val ui = Handler(Looper.getMainLooper())
-    fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
-
-    val boxBg = GradientDrawable().apply {
-        setColor(Color.parseColor("#14131E"))
-        cornerRadius = dp(18).toFloat()
-        setStroke(dp(1), Color.parseColor("#2E2B45"))
-    }
-
-    val box = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        background = boxBg
-        setPadding(dp(20), dp(18), dp(20), dp(18))
-    }
-
-    val titleTv = TextView(activity).apply {
-        text = "Checking for Update..."
-        textSize = 17f
-        setTextColor(Color.parseColor("#FFC247"))
-        typeface = Typeface.DEFAULT_BOLD
-    }
-
-    val statusTv = TextView(activity).apply {
-        text = "Connecting to release server"
-        textSize = 13.5f
-        setTextColor(Color.parseColor("#D5D2E8"))
-        setPadding(0, dp(8), 0, dp(10))
-    }
-
-    val pctTv = TextView(activity).apply {
-        text = ""
-        textSize = 15f
-        setTextColor(Color.parseColor("#6EE7B7"))
-        typeface = Typeface.DEFAULT_BOLD
-        gravity = Gravity.END
-        visibility = View.GONE
-    }
-
-    val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-        isIndeterminate = true
-        max = 100
-        progress = 0
-    }
-
-    val actionBtn = TextView(activity).apply {
-        text = "Close"
-        textSize = 14f
-        setTextColor(Color.parseColor("#0A0A0F"))
-        typeface = Typeface.DEFAULT_BOLD
-        gravity = Gravity.CENTER
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#FFC247"))
-            cornerRadius = dp(12).toFloat()
-        }
-        setPadding(dp(16), dp(11), dp(16), dp(11))
-    }
-
-    box.addView(titleTv)
-    box.addView(statusTv)
-    box.addView(pctTv)
-    box.addView(bar, LinearLayout.LayoutParams(-1, dp(14)).apply { topMargin = dp(4); bottomMargin = dp(14) })
-    box.addView(actionBtn, LinearLayout.LayoutParams(-1, -2))
-
-    val dialog = AlertDialog.Builder(activity)
-        .setView(box)
-        .setCancelable(false)
-        .create()
-
-    actionBtn.setOnClickListener { dialog.dismiss() }
-    dialog.show()
-    dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-    fun triggerApkInstall(apkFile: File) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
-            ui.post {
-                titleTv.text = "Permission Required"
-                statusTv.text = "Allow 'Install unknown apps' for MXTc Player, then tap Install."
-                bar.visibility = View.GONE
-                actionBtn.text = "Open Settings"
-                actionBtn.setOnClickListener {
-                    activity.startActivity(
-                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).setData(Uri.parse("package:${activity.packageName}"))
-                    )
-                }
-            }
-            return
-        }
-        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apkFile)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        activity.startActivity(intent)
-    }
-
-    Thread {
+    thread {
+        var connection: HttpURLConnection? = null
         try {
-            val apiUrl = URL("https://api.github.com/repos/$repo/releases/latest")
-            val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
+            val repo = BuildConfig.REPO
+            if (repo.isBlank()) throw Exception("GitHub repository is not configured")
+
+            connection = (URL("https://api.github.com/repos/$repo/releases/latest")
+                .openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12000
+                readTimeout = 12000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                connectTimeout = 10000
-                readTimeout = 10000
+                setRequestProperty("User-Agent", "MXTc-Player")
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
-            val json = JSONObject(body)
-            val tag = json.optString("tag_name", "").removePrefix("v")
-            val assets = json.optJSONArray("assets")
+
+            if (connection.responseCode !in 200..299) {
+                throw Exception("Update server error: ${connection.responseCode}")
+            }
+
+            val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val latestTag = json.optString("tag_name")
+            val latestVersion = latestTag.removePrefix("v").removePrefix("V")
+            val currentVersion = BuildConfig.VERSION_NAME
+
+            if (compareVersions(latestVersion, currentVersion) <= 0) {
+                updateHandler.post {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        Toast.makeText(activity, "आपका MXTc Player पहले से नवीनतम है।", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                return@thread
+            }
+
+            val assets = json.optJSONArray("assets") ?: throw Exception("APK उपलब्ध नहीं है")
             var apkUrl = ""
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val a = assets.optJSONObject(i)
-                    val dl = a?.optString("browser_download_url", "") ?: ""
-                    if (dl.endsWith(".apk")) { apkUrl = dl; break }
+            for (i in 0 until assets.length()) {
+                val asset = assets.getJSONObject(i)
+                if (asset.optString("name").endsWith(".apk", true)) {
+                    apkUrl = asset.optString("browser_download_url")
+                    break
                 }
             }
+            if (apkUrl.isBlank()) throw Exception("इस रिलीज़ में APK नहीं मिला")
 
-            if (tag.isEmpty() || apkUrl.isEmpty() || tag == BuildConfig.VERSION_NAME) {
-                ui.post {
-                    titleTv.text = "You Are Up to Date"
-                    statusTv.text = "Current version: ${BuildConfig.VERSION_NAME}"
-                    bar.visibility = View.GONE
-                    pctTv.visibility = View.GONE
-                    actionBtn.text = "OK"
+            updateHandler.post {
+                if (activity.isFinishing || activity.isDestroyed) return@post
+
+                val container = android.widget.LinearLayout(activity).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    setPadding(48, 24, 48, 8)
                 }
-                return@Thread
-            }
+                val status = TextView(activity).apply {
+                    text = "नया संस्करण $latestVersion उपलब्ध है।"
+                    textSize = 16f
+                }
+                val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 100
+                    progress = 0
+                }
+                val details = TextView(activity).apply {
+                    text = "डाउनलोड शुरू करने के लिए नीचे दबाएँ।"
+                    textSize = 13f
+                    setPadding(0, 12, 0, 8)
+                }
+                container.addView(status)
+                container.addView(progress)
+                container.addView(details)
 
-            ui.post {
-                titleTv.text = "Updating to v$tag"
-                statusTv.text = "Downloading update..."
-                bar.isIndeterminate = false
-                bar.progress = 0
-                pctTv.visibility = View.VISIBLE
-                pctTv.text = "0%"
-                actionBtn.text = "Hide"
-            }
+                var downloadedFile: File? = null
+                var downloading = false
+                var downloadComplete = false
 
-            val outDir = File(activity.cacheDir, "updates").apply { mkdirs() }
-            val apkFile = File(outDir, "mxtc_update.apk")
-            val dlConn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000
-                readTimeout = 30000
-            }
-            val total = dlConn.contentLength.toLong()
-            var readSoFar = 0L
-            var lastPct = -1
+                val dialog = AlertDialog.Builder(activity)
+                    .setTitle("MXTc Player Update")
+                    .setView(container)
+                    .setNegativeButton("बंद करें", null)
+                    .setPositiveButton("Download", null)
+                    .create()
 
-            dlConn.inputStream.use { input ->
-                FileOutputStream(apkFile).use { out ->
-                    val buf = ByteArray(8192)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        out.write(buf, 0, n)
-                        readSoFar += n
-                        if (total > 0L) {
-                            val pct = ((readSoFar * 100L) / total).toInt().coerceIn(0, 100)
-                            if (pct != lastPct) {
-                                lastPct = pct
-                                ui.post {
-                                    bar.progress = pct
-                                    pctTv.text = "$pct%"
-                                    statusTv.text = "Downloading: ${readSoFar / 1024} KB / ${total / 1024} KB"
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        if (downloading) return@setOnClickListener
+
+                        if (downloadComplete) {
+                            val file = downloadedFile
+                            if (file == null || !file.exists()) {
+                                downloadComplete = false
+                                details.text = "APK फ़ाइल नहीं मिली। फिर से डाउनलोड करें।"
+                                dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "Retry"
+                                return@setOnClickListener
+                            }
+
+                            if (!activity.packageManager.canRequestPackageInstalls()) {
+                                try {
+                                    val settingsIntent = Intent(
+                                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:${activity.packageName}")
+                                    )
+                                    activity.startActivity(settingsIntent)
+                                    details.text = "अनुमति दें, फिर Install Now दबाएँ।"
+                                } catch (e: Exception) {
+                                    details.text = "Settings खोलने में समस्या: ${e.message}"
                                 }
+                                return@setOnClickListener
+                            }
+
+                            try {
+                                val apkUri = FileProvider.getUriForFile(
+                                    activity,
+                                    "${activity.packageName}.fileprovider",
+                                    file
+                                )
+                                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                activity.startActivity(installIntent)
+                                dialog.dismiss()
+                            } catch (e: Exception) {
+                                details.text = "इंस्टॉल शुरू नहीं हुआ: ${e.message}"
+                            }
+                            return@setOnClickListener
+                        }
+
+                        downloading = true
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "Downloading…"
+                        status.text = "नया संस्करण डाउनलोड हो रहा है…"
+                        details.text = "कृपया प्रतीक्षा करें।"
+                        progress.isIndeterminate = true
+
+                        thread {
+                            val targetDir = File(activity.cacheDir, "updates")
+                            val target = File(targetDir, "mxtc_update.apk")
+                            var downloadConnection: HttpURLConnection? = null
+
+                            try {
+                                targetDir.mkdirs()
+                                target.delete()
+
+                                downloadConnection = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                                    connectTimeout = 15000
+                                    readTimeout = 30000
+                                    instanceFollowRedirects = true
+                                    setRequestProperty("User-Agent", "MXTc-Player")
+                                }
+
+                                val code = downloadConnection.responseCode
+                                if (code !in 200..299) throw Exception("डाउनलोड सर्वर त्रुटि: $code")
+
+                                val total = downloadConnection.contentLengthLong
+                                var received = 0L
+
+                                downloadConnection.inputStream.use { input ->
+                                    target.outputStream().buffered().use { output ->
+                                        val buffer = ByteArray(16 * 1024)
+                                        while (true) {
+                                            val count = input.read(buffer)
+                                            if (count == -1) break
+                                            output.write(buffer, 0, count)
+                                            received += count
+
+                                            updateHandler.post {
+                                                if (!activity.isFinishing && !activity.isDestroyed && dialog.isShowing) {
+                                                    if (total > 0) {
+                                                        progress.isIndeterminate = false
+                                                        progress.progress = ((received * 100) / total).toInt().coerceIn(0, 100)
+                                                        details.text = "${progress.progress}%  •  ${readableMB(received)} / ${readableMB(total)}  •  शेष ${readableMB((total - received).coerceAtLeast(0))}"
+                                                    } else {
+                                                        progress.isIndeterminate = true
+                                                        details.text = "${readableMB(received)} डाउनलोड हुए"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (!target.exists() || target.length() < 1024) {
+                                    throw Exception("डाउनलोड अधूरा है या APK अमान्य है")
+                                }
+
+                                updateHandler.post {
+                                    if (!activity.isFinishing && !activity.isDestroyed && dialog.isShowing) {
+                                        downloadedFile = target
+                                        downloading = false
+                                        downloadComplete = true
+                                        progress.isIndeterminate = false
+                                        progress.progress = 100
+                                        status.text = "डाउनलोड पूरा हुआ!"
+                                        details.text = "फ़ाइल आकार: ${readableMB(target.length())}\nइंस्टॉल करने के लिए Install Now दबाएँ।"
+                                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "Install Now"
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                target.delete()
+                                updateHandler.post {
+                                    if (!activity.isFinishing && !activity.isDestroyed && dialog.isShowing) {
+                                        downloading = false
+                                        progress.isIndeterminate = false
+                                        progress.progress = 0
+                                        status.text = "डाउनलोड पूरा नहीं हुआ"
+                                        details.text = e.message ?: "अज्ञात त्रुटि"
+                                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "Retry"
+                                    }
+                                }
+                            } finally {
+                                downloadConnection?.disconnect()
                             }
                         }
                     }
                 }
+                dialog.show()
             }
-            dlConn.disconnect()
-
-            ui.post {
-                titleTv.text = "Download Complete (100%)"
-                statusTv.text = "Launching installer..."
-                bar.progress = 100
-                pctTv.text = "100%"
-                actionBtn.text = "Install Now"
-                actionBtn.setOnClickListener { triggerApkInstall(apkFile) }
-            }
-            triggerApkInstall(apkFile)
         } catch (e: Exception) {
-            ui.post {
-                titleTv.text = "Update Check Failed"
-                statusTv.text = e.message ?: "Network error"
-                bar.visibility = View.GONE
-                pctTv.visibility = View.GONE
-                actionBtn.text = "Close"
+            updateHandler.post {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    Toast.makeText(activity, "अपडेट जाँच नहीं हो सकी: ${e.message}", Toast.LENGTH_LONG).show()
+                }
             }
+        } finally {
+            connection?.disconnect()
         }
-    }.start()
+    }
 }

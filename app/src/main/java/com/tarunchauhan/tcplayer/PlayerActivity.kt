@@ -11,6 +11,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
+import android.media.audiofx.Equalizer
+import android.media.audiofx.BassBoost
+import android.widget.SeekBar
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -36,6 +39,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import android.util.TypedValue
 import androidx.media3.ui.PlayerView
 import java.io.File
 import java.io.FileOutputStream
@@ -44,6 +49,9 @@ import kotlin.math.abs
 
 class PlayerActivity : Activity() {
     private var player: ExoPlayer? = null
+    private var equalizer: Equalizer? = null
+    private var bassBoost: BassBoost? = null
+    private var effectsSessionId: Int = 0
     private lateinit var playerView: PlayerView
     private lateinit var root: FrameLayout
     private lateinit var controlDock: HorizontalScrollView
@@ -142,7 +150,7 @@ class PlayerActivity : Activity() {
 
         hudBadge = TextView(this).apply {
             textSize = 16f
-            setTextColor(Color.parseColor("#FFC247"))
+            setTextColor(Color.parseColor("#D6B879"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             background = pillBg("#D912111B", 16, "#383452")
@@ -157,7 +165,7 @@ class PlayerActivity : Activity() {
             setTextColor(Color.parseColor("#08080D"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            background = pillBg("#FFC247", 16, null)
+            background = pillBg("#D6B879", 16, null)
             setPadding(dp(16), dp(10), dp(16), dp(10))
             visibility = View.GONE
             setOnClickListener { toggleTouchLock(false) }
@@ -178,8 +186,10 @@ class PlayerActivity : Activity() {
             dockRow.addView(v, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
         }
 
-        addGap(makeChip("🔒 Lock", "#FFC247") { toggleTouchLock(true) })
-        addGap(makeChip("🎧 Audio / Sub", "#A78BFA") { showAudioSubtitleDialog() })
+        addGap(makeChip("🔒 Lock", "#D6B879") { toggleTouchLock(true) })
+        addGap(makeChip("🎧 Audio / Sub", "#16B8A6") { showAudioSubtitleDialog() })
+        addGap(makeChip("字幕 Subtitle Style", "#D6B879") { openSubtitleStyleDialog() })
+        addGap(makeChip("🎚 Equalizer", "#D6B879") { openAudioEffectsDialog() })
         addGap(makeChip("⧉ PiP", "#6EE7B7") { enterPiP() })
         addGap(makeChip("⚡ ${speeds[speedIndex]}x") { cycleSpeed() })
         addGap(makeChip("🔁 A-B") { toggleAbLoop() })
@@ -206,11 +216,12 @@ class PlayerActivity : Activity() {
 
     private fun initPlayer() {
         releasePlayer()
-        val exo = ExoPlayer.Builder(this).build()
+        val exo = ExoPlayer.Builder(this).setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)).build()
         player = exo
         playerView.player = exo
         exo.setPlaybackSpeed(speeds[speedIndex])
         exo.setMediaItem(buildMediaItem(videoUri!!, subtitleUri))
+        applySubtitleStyle()
 
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val savedPos = prefs.getLong("pos_$uriKey", 0L)
@@ -240,6 +251,95 @@ class PlayerActivity : Activity() {
             builder.setSubtitleConfigurations(listOf(subCfg))
         }
         return builder.build()
+    }
+
+    private fun applySubtitleStyle() {
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        val size = prefs.getFloat("subtitle_size", 22f)
+        val foreground = prefs.getInt("subtitle_color", Color.WHITE)
+        val background = prefs.getInt("subtitle_bg", Color.TRANSPARENT)
+        val position = prefs.getFloat("subtitle_position", 0.08f)
+        playerView.subtitleView?.apply {
+            setStyle(CaptionStyleCompat(foreground, background, Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, Typeface.DEFAULT))
+            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+            setBottomPaddingFraction(position)
+        }
+    }
+
+    private fun openSubtitleStyleDialog() {
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(8))
+        }
+        fun label(text: String) {
+            panel.addView(TextView(this).apply {
+                this.text = text
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(0, dp(8), 0, dp(4))
+            })
+        }
+        label("TEXT SIZE")
+        val sizeBar = SeekBar(this).apply {
+            max = 36
+            progress = (prefs.getFloat("subtitle_size", 22f) - 12f).toInt().coerceIn(0, 36)
+        }
+        panel.addView(sizeBar)
+        label("TEXT COLOR")
+        val colors = listOf("White" to Color.WHITE, "Yellow" to Color.YELLOW,
+            "Cyan" to Color.CYAN, "Green" to Color.GREEN)
+        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        colors.forEach { (name, color) ->
+            colorRow.addView(TextView(this).apply {
+                text = name
+                setTextColor(color)
+                textSize = 13f
+                setPadding(dp(7), dp(10), dp(7), dp(10))
+                setOnClickListener {
+                    prefs.edit().putInt("subtitle_color", color).apply()
+                    applySubtitleStyle()
+                    Toast.makeText(this@PlayerActivity, "$name selected", Toast.LENGTH_SHORT).show()
+                }
+            })
+        }
+        panel.addView(colorRow)
+        label("BACKGROUND")
+        val backgrounds = listOf("Black" to Color.BLACK, "Dark" to 0x99000000.toInt(),
+            "Transparent" to Color.TRANSPARENT)
+        val bgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        backgrounds.forEach { (name, color) ->
+            bgRow.addView(TextView(this).apply {
+                text = name
+                setTextColor(Color.WHITE)
+                setPadding(dp(7), dp(10), dp(7), dp(10))
+                setOnClickListener {
+                    prefs.edit().putInt("subtitle_bg", color).apply()
+                    applySubtitleStyle()
+                }
+            })
+        }
+        panel.addView(bgRow)
+        label("VERTICAL POSITION")
+        val positionBar = SeekBar(this).apply {
+            max = 30
+            progress = ((prefs.getFloat("subtitle_position", 0.08f) * 100).toInt() - 3).coerceIn(0, 30)
+        }
+        panel.addView(positionBar)
+        AlertDialog.Builder(this)
+            .setTitle("Subtitle Appearance")
+            .setView(panel)
+            .setPositiveButton("Apply") { _, _ ->
+                prefs.edit()
+                    .putFloat("subtitle_size", (sizeBar.progress + 12).toFloat())
+                    .putFloat("subtitle_position", (positionBar.progress + 3) / 100f)
+                    .apply()
+                applySubtitleStyle()
+                showHud("SUBTITLE STYLE APPLIED")
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun toggleTouchLock(lock: Boolean) {
@@ -517,6 +617,86 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun openAudioEffectsDialog() {
+        val session = player?.audioSessionId ?: 0
+        if (session == 0) {
+            Toast.makeText(this, "Audio session not ready. Start playback first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            if (effectsSessionId != session || equalizer == null || bassBoost == null) {
+                releaseAudioEffects()
+                equalizer = Equalizer(0, session).apply { enabled = true }
+                bassBoost = BassBoost(0, session).apply { enabled = true }
+                effectsSessionId = session
+            }
+            val eq = equalizer ?: return
+            val bass = bassBoost ?: return
+            val panel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(12), dp(20), dp(8))
+            }
+            fun addLabel(text: String) {
+                panel.addView(TextView(this).apply {
+                    this.text = text
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    setPadding(0, dp(8), 0, dp(3))
+                })
+            }
+            addLabel("BASS BOOST")
+            val bassBar = SeekBar(this).apply {
+                max = 100
+                progress = bass.roundedStrength.toInt() / 10
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(v: SeekBar?, value: Int, fromUser: Boolean) {
+                        if (fromUser) bass.setStrength((value * 10).toShort())
+                    }
+                    override fun onStartTrackingTouch(v: SeekBar?) {}
+                    override fun onStopTrackingTouch(v: SeekBar?) {}
+                })
+            }
+            panel.addView(bassBar)
+            addLabel("EQUALIZER")
+            val range = eq.bandLevelRange
+            val minLevel = range[0].toInt()
+            val maxLevel = range[1].toInt()
+            for (band in 0 until eq.numberOfBands.toInt()) {
+                val center = eq.getCenterFreq(band.toShort()) / 1_000_000f
+                addLabel(String.format(Locale.ROOT, "%.1f kHz", center))
+                panel.addView(SeekBar(this).apply {
+                    max = maxLevel - minLevel
+                    progress = eq.getBandLevel(band.toShort()).toInt() - minLevel
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(v: SeekBar?, value: Int, fromUser: Boolean) {
+                            if (fromUser) eq.setBandLevel(band.toShort(), (value + minLevel).toShort())
+                        }
+                        override fun onStartTrackingTouch(v: SeekBar?) {}
+                        override fun onStopTrackingTouch(v: SeekBar?) {}
+                    })
+                })
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Audio Effects")
+                .setView(panel)
+                .setPositiveButton("Done", null)
+                .show()
+        } catch (e: Exception) {
+            releaseAudioEffects()
+            Toast.makeText(this, "Audio effects are not supported on this device.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun releaseAudioEffects() {
+        try { equalizer?.enabled = false } catch (_: Exception) {}
+        try { bassBoost?.enabled = false } catch (_: Exception) {}
+        try { equalizer?.release() } catch (_: Exception) {}
+        try { bassBoost?.release() } catch (_: Exception) {}
+        equalizer = null
+        bassBoost = null
+        effectsSessionId = 0
+    }
+
     private fun saveProgress() {
         val p = player ?: return
         val cur = p.currentPosition
@@ -529,6 +709,7 @@ class PlayerActivity : Activity() {
 
     private fun releasePlayer() {
         saveProgress()
+        releaseAudioEffects()
         player?.release()
         player = null
     }
