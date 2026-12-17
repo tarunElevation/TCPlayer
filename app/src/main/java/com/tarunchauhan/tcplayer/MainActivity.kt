@@ -337,10 +337,28 @@ class MainActivity : Activity() {
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
 
+        showSubscribeOnce()
         checkUpdate(this)
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(permission), 1)
         }
+    }
+
+    private fun showSubscribeOnce() {
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        if (prefs.getBoolean("subscribe_shown", false)) return
+        prefs.edit().putBoolean("subscribe_shown", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Subscribe on YouTube")
+            .setMessage("Updates are posted on our channel. Facing a problem? Contact us there.")
+            .setPositiveButton("Subscribe") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://youtube.com/@tarunchauhan-q5k")))
+                } catch (_: Exception) {
+                }
+            }
+            .setNegativeButton("Later", null)
+            .show()
     }
 
     private fun updateCategoryStyles() {

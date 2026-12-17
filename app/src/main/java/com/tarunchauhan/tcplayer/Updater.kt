@@ -43,6 +43,11 @@ private fun readableMB(bytes: Long): String =
 fun checkUpdate(activity: Activity) {
     if (activity.isFinishing || activity.isDestroyed) return
 
+    if (BuildConfig.DEBUG) {
+        Toast.makeText(activity, "Test build: updates are disabled", Toast.LENGTH_SHORT).show()
+        return
+    }
+
     thread {
         var connection: HttpURLConnection? = null
         try {
@@ -69,22 +74,26 @@ fun checkUpdate(activity: Activity) {
             if (compareVersions(latestVersion, currentVersion) <= 0) {
                 updateHandler.post {
                     if (!activity.isFinishing && !activity.isDestroyed) {
-                        Toast.makeText(activity, "आपका MXTc Player पहले से नवीनतम है।", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, "MXTc Player is up to date.", Toast.LENGTH_SHORT).show()
                     }
                 }
                 return@thread
             }
 
-            val assets = json.optJSONArray("assets") ?: throw Exception("APK उपलब्ध नहीं है")
+            val assets = json.optJSONArray("assets") ?: throw Exception("APK not available")
             var apkUrl = ""
+            var apkName = "MXTc-Player.apk"
+            var apkSize = 0L
             for (i in 0 until assets.length()) {
                 val asset = assets.getJSONObject(i)
                 if (asset.optString("name").endsWith(".apk", true)) {
                     apkUrl = asset.optString("browser_download_url")
+                    apkName = asset.optString("name")
+                    apkSize = asset.optLong("size")
                     break
                 }
             }
-            if (apkUrl.isBlank()) throw Exception("इस रिलीज़ में APK नहीं मिला")
+            if (apkUrl.isBlank()) throw Exception("No APK in this release")
 
             updateHandler.post {
                 if (activity.isFinishing || activity.isDestroyed) return@post
@@ -94,7 +103,7 @@ fun checkUpdate(activity: Activity) {
                     setPadding(48, 24, 48, 8)
                 }
                 val status = TextView(activity).apply {
-                    text = "नया संस्करण $latestVersion उपलब्ध है।"
+                    text = "New version $latestVersion is available."
                     textSize = 16f
                 }
                 val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -102,13 +111,24 @@ fun checkUpdate(activity: Activity) {
                     progress = 0
                 }
                 val details = TextView(activity).apply {
-                    text = "डाउनलोड शुरू करने के लिए नीचे दबाएँ।"
+                    text = "Tap Download to start."
                     textSize = 13f
                     setPadding(0, 12, 0, 8)
                 }
+                container.addView(TextView(activity).apply {
+                    text = "File name: $apkName\nSize: ${readableMB(apkSize)}\nType: APK"
+                    textSize = 14f
+                    setPadding(0, 0, 0, 16)
+                })
                 container.addView(status)
                 container.addView(progress)
                 container.addView(details)
+                container.addView(TextView(activity).apply {
+                    text = "Please don't close this app while downloading."
+                    textSize = 13f
+                    setTextColor(android.graphics.Color.parseColor("#FF5C5C"))
+                    setPadding(0, 8, 0, 0)
+                })
 
                 var downloadedFile: File? = null
                 var downloading = false
@@ -117,7 +137,7 @@ fun checkUpdate(activity: Activity) {
                 val dialog = AlertDialog.Builder(activity)
                     .setTitle("MXTc Player Update")
                     .setView(container)
-                    .setNegativeButton("बंद करें", null)
+                    .setNegativeButton("Close", null)
                     .setPositiveButton("Download", null)
                     .create()
 
@@ -129,7 +149,7 @@ fun checkUpdate(activity: Activity) {
                             val file = downloadedFile
                             if (file == null || !file.exists()) {
                                 downloadComplete = false
-                                details.text = "APK फ़ाइल नहीं मिली। फिर से डाउनलोड करें।"
+                                details.text = "APK file not found. Download again."
                                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "Retry"
                                 return@setOnClickListener
                             }
@@ -141,9 +161,9 @@ fun checkUpdate(activity: Activity) {
                                         Uri.parse("package:${activity.packageName}")
                                     )
                                     activity.startActivity(settingsIntent)
-                                    details.text = "अनुमति दें, फिर Install Now दबाएँ।"
+                                    details.text = "Allow permission, then tap Install Now."
                                 } catch (e: Exception) {
-                                    details.text = "Settings खोलने में समस्या: ${e.message}"
+                                    details.text = "Could not open Settings: ${e.message}"
                                 }
                                 return@setOnClickListener
                             }
@@ -162,7 +182,7 @@ fun checkUpdate(activity: Activity) {
                                 activity.startActivity(installIntent)
                                 dialog.dismiss()
                             } catch (e: Exception) {
-                                details.text = "इंस्टॉल शुरू नहीं हुआ: ${e.message}"
+                                details.text = "Install did not start: ${e.message}"
                             }
                             return@setOnClickListener
                         }
@@ -170,8 +190,8 @@ fun checkUpdate(activity: Activity) {
                         downloading = true
                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "Downloading…"
-                        status.text = "नया संस्करण डाउनलोड हो रहा है…"
-                        details.text = "कृपया प्रतीक्षा करें।"
+                        status.text = "Downloading…"
+                        details.text = "Please wait."
                         progress.isIndeterminate = true
 
                         thread {
@@ -191,10 +211,12 @@ fun checkUpdate(activity: Activity) {
                                 }
 
                                 val code = downloadConnection.responseCode
-                                if (code !in 200..299) throw Exception("डाउनलोड सर्वर त्रुटि: $code")
+                                if (code !in 200..299) throw Exception("Download server error: $code")
 
                                 val total = downloadConnection.contentLengthLong
                                 var received = 0L
+                                val startedAt = System.currentTimeMillis()
+                                var lastUi = 0L
 
                                 downloadConnection.inputStream.use { input ->
                                     target.outputStream().buffered().use { output ->
@@ -205,15 +227,21 @@ fun checkUpdate(activity: Activity) {
                                             output.write(buffer, 0, count)
                                             received += count
 
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastUi < 300 && received != total) continue
+                                            lastUi = now
+                                            val got = received
+                                            val speed = got * 1000 / (now - startedAt).coerceAtLeast(1)
+                                            val left = if (speed > 0 && total > 0) (total - got).coerceAtLeast(0) / speed else 0L
                                             updateHandler.post {
                                                 if (!activity.isFinishing && !activity.isDestroyed && dialog.isShowing) {
                                                     if (total > 0) {
                                                         progress.isIndeterminate = false
-                                                        progress.progress = ((received * 100) / total).toInt().coerceIn(0, 100)
-                                                        details.text = "${progress.progress}%  •  ${readableMB(received)} / ${readableMB(total)}  •  शेष ${readableMB((total - received).coerceAtLeast(0))}"
+                                                        progress.progress = ((got * 100) / total).toInt().coerceIn(0, 100)
+                                                        details.text = "Downloaded ${readableMB(got)} of ${readableMB(total)} (${progress.progress}%)\nSpeed: ${speed / 1024} KB/s\nEstimated time remaining: ${String.format(Locale.US, "%02d:%02d", left / 60, left % 60)}"
                                                     } else {
                                                         progress.isIndeterminate = true
-                                                        details.text = "${readableMB(received)} डाउनलोड हुए"
+                                                        details.text = "Downloaded ${readableMB(got)}"
                                                     }
                                                 }
                                             }
@@ -222,7 +250,7 @@ fun checkUpdate(activity: Activity) {
                                 }
 
                                 if (!target.exists() || target.length() < 1024) {
-                                    throw Exception("डाउनलोड अधूरा है या APK अमान्य है")
+                                    throw Exception("Download incomplete or invalid APK")
                                 }
 
                                 updateHandler.post {
@@ -232,8 +260,8 @@ fun checkUpdate(activity: Activity) {
                                         downloadComplete = true
                                         progress.isIndeterminate = false
                                         progress.progress = 100
-                                        status.text = "डाउनलोड पूरा हुआ!"
-                                        details.text = "फ़ाइल आकार: ${readableMB(target.length())}\nइंस्टॉल करने के लिए Install Now दबाएँ।"
+                                        status.text = "Download complete!"
+                                        details.text = "File size: ${readableMB(target.length())}\nTap Install Now to install."
                                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
                                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "Install Now"
                                     }
@@ -245,8 +273,8 @@ fun checkUpdate(activity: Activity) {
                                         downloading = false
                                         progress.isIndeterminate = false
                                         progress.progress = 0
-                                        status.text = "डाउनलोड पूरा नहीं हुआ"
-                                        details.text = e.message ?: "अज्ञात त्रुटि"
+                                        status.text = "Download failed"
+                                        details.text = e.message ?: "Unknown error"
                                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
                                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "Retry"
                                     }
@@ -262,7 +290,7 @@ fun checkUpdate(activity: Activity) {
         } catch (e: Exception) {
             updateHandler.post {
                 if (!activity.isFinishing && !activity.isDestroyed) {
-                    Toast.makeText(activity, "अपडेट जाँच नहीं हो सकी: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(activity, "Update check failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
         } finally {

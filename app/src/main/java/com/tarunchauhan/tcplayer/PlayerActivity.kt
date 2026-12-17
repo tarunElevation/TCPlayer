@@ -29,7 +29,9 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -54,7 +56,14 @@ class PlayerActivity : Activity() {
     private var effectsSessionId: Int = 0
     private lateinit var playerView: PlayerView
     private lateinit var root: FrameLayout
-    private lateinit var controlDock: HorizontalScrollView
+    private lateinit var controlDock: LinearLayout
+    private val chips = mutableListOf<TextView>()
+    private val hideControls = Runnable {
+        if (::controlDock.isInitialized) {
+            playerView.hideController()
+            controlDock.visibility = View.GONE
+        }
+    }
     private lateinit var unlockPill: TextView
     private var hudBadge: TextView? = null
 
@@ -113,12 +122,13 @@ class PlayerActivity : Activity() {
     private fun makeChip(title: String, accentHex: String = "#FFFFFF", onClick: () -> Unit): TextView {
         return TextView(this).apply {
             text = title
-            textSize = 12.5f
+            textSize = 11.5f
+            maxLines = 1
             setTextColor(Color.parseColor(accentHex))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             background = pillBg("#15141B", 14, "#2A2733")
-            setPadding(dp(14), dp(9), dp(14), dp(9))
+            setPadding(dp(2), dp(10), dp(2), dp(10))
             setOnClickListener { if (!isTouchLocked) onClick() }
         }
     }
@@ -174,44 +184,77 @@ class PlayerActivity : Activity() {
             topMargin = dp(24)
         })
 
-        controlDock = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(dp(10), dp(6), dp(10), dp(10))
+        controlDock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(36), dp(8), dp(6))
         }
-        val dockRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        fun addGap(v: View) {
-            dockRow.addView(v, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
-        }
-
-        addGap(makeChip("🔒 Lock", "#E8C47A") { toggleTouchLock(true) })
-        addGap(makeChip("🎧 Audio / Sub", "#AAA4B4") { showAudioSubtitleDialog() })
-        addGap(makeChip("字幕 Subtitle Style", "#E8C47A") { openSubtitleStyleDialog() })
-        addGap(makeChip("🎚 Equalizer", "#E8C47A") { openAudioEffectsDialog() })
-        addGap(makeChip("⧉ PiP", "#E8C47A") { enterPiP() })
-        addGap(makeChip("⚡ ${speeds[speedIndex]}x") { cycleSpeed() })
-        addGap(makeChip("🔁 A-B") { toggleAbLoop() })
-        addGap(makeChip("⛶ Fit/Zoom") { cycleResize() })
-        addGap(makeChip("🔄 Rotate") { toggleOrientation() })
-        addGap(makeChip("📷 Snap") { takeSnapshot() })
-        addGap(makeChip("⏱ Sleep") { openSleepDialog() })
-        addGap(makeChip("⏩ +${seekStepMs / 1000}s") { seekRelative(seekStepMs) })
-
-        controlDock.addView(dockRow)
-        root.addView(controlDock, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = dp(48)
-        })
+        chips.clear()
+        chips.add(makeChip("🔒 Lock", "#FFD54F") { toggleTouchLock(true) })
+        chips.add(makeChip("🎧 Audio/Sub", "#B388FF") { showAudioSubtitleDialog() })
+        chips.add(makeChip("💬 Sub Style", "#4FC3F7") { openSubtitleStyleDialog() })
+        chips.add(makeChip("🎚 Equalizer", "#FF8A65") { openAudioEffectsDialog() })
+        chips.add(makeChip("⧉ PiP", "#69F0AE") { enterPiP() })
+        chips.add(makeChip("⚡ ${speeds[speedIndex]}x", "#FFFF00") { cycleSpeed() })
+        chips.add(makeChip("🔁 A-B", "#FF80AB") { toggleAbLoop() })
+        chips.add(makeChip("⛶ Fit/Zoom", "#80DEEA") { cycleResize() })
+        chips.add(makeChip("🔄 Rotate", "#AED581") { toggleOrientation() })
+        chips.add(makeChip("📷 Snap", "#FF5252") { takeSnapshot() })
+        chips.add(makeChip("⏱ Sleep", "#82B1FF") { openSleepDialog() })
+        chips.add(makeChip("⏩ +${seekStepMs / 1000}s", "#FFAB40") { seekRelative(seekStepMs) })
+        layoutDock()
+        root.addView(controlDock, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         setContentView(root)
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { vis ->
             if (!isTouchLocked) controlDock.visibility = vis
+            if (vis == View.VISIBLE) restartHideTimer()
         })
 
+        playerView.controllerShowTimeoutMs = 3000
         initPlayer()
         setupGestures()
+        restartHideTimer()
         ui.postDelayed(tickerRunnable, 400L)
+    }
+
+    private fun layoutDock() {
+        val perRow = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 6 else 4
+        chips.forEach { (it.parent as? LinearLayout)?.removeView(it) }
+        controlDock.removeAllViews()
+        chips.chunked(perRow).forEach { group ->
+            val row = LinearLayout(this)
+            group.forEach { row.addView(it, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }) }
+            controlDock.addView(row)
+        }
+    }
+
+    private fun restartHideTimer() {
+        ui.removeCallbacks(hideControls)
+        ui.postDelayed(hideControls, 3000L)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val handled = super.dispatchTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> ui.removeCallbacks(hideControls)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> restartHideTimer()
+        }
+        return handled
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::controlDock.isInitialized) layoutDock()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     private fun initPlayer() {
@@ -734,6 +777,7 @@ class PlayerActivity : Activity() {
 
     override fun onDestroy() {
         ui.removeCallbacks(tickerRunnable)
+        ui.removeCallbacks(hideControls)
         ui.removeCallbacks(hideHudRunnable)
         activeDialog?.dismiss()
         releasePlayer()
