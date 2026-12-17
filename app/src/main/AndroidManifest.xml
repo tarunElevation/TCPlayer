@@ -13,7 +13,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:name=".PlayerActivity" android:exported="true" android:supportsPictureInPicture="true" android:supportsPictureInPicture="true"
+        <activity android:name=".PlayerActivity" android:exported="true" android:supportsPictureInPicture="true"
             android:screenOrientation="sensor"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize">
             <intent-filter>

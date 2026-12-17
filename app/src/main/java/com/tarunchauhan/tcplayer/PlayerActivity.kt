@@ -719,11 +719,6 @@ class PlayerActivity : Activity() {
         if (player == null && videoUri != null && ::playerView.isInitialized) initPlayer()
     }
 
-    override fun onStart() {
-        super.onStart()
-        if (player == null && videoUri != null && ::playerView.isInitialized) initPlayer()
-    }
-
     override fun onPause() {
         super.onPause()
         saveProgress()
