@@ -102,7 +102,7 @@ class PlayerActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun pillBg(bgHex: String, radiusDp: Int = 18, strokeHex: String? = "#2D2A42"): GradientDrawable {
+    private fun pillBg(bgHex: String, radiusDp: Int = 18, strokeHex: String? = "#2A2733"): GradientDrawable {
         return GradientDrawable().apply {
             setColor(Color.parseColor(bgHex))
             cornerRadius = dp(radiusDp).toFloat()
@@ -117,7 +117,7 @@ class PlayerActivity : Activity() {
             setTextColor(Color.parseColor(accentHex))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            background = pillBg("#171622", 14, "#2D2A42")
+            background = pillBg("#15141B", 14, "#2A2733")
             setPadding(dp(14), dp(9), dp(14), dp(9))
             setOnClickListener { if (!isTouchLocked) onClick() }
         }
@@ -141,7 +141,7 @@ class PlayerActivity : Activity() {
         val foundIdx = speeds.indexOfFirst { abs(it - defaultSpeed) < 0.01f }
         if (foundIdx >= 0) speedIndex = foundIdx
 
-        root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#08080D")) }
+        root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#08080B")) }
         playerView = PlayerView(this).apply {
             setShowSubtitleButton(false)
             useController = true
@@ -150,7 +150,7 @@ class PlayerActivity : Activity() {
 
         hudBadge = TextView(this).apply {
             textSize = 16f
-            setTextColor(Color.parseColor("#D6B879"))
+            setTextColor(Color.parseColor("#E8C47A"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             background = pillBg("#D912111B", 16, "#383452")
@@ -162,10 +162,10 @@ class PlayerActivity : Activity() {
         unlockPill = TextView(this).apply {
             text = "🔒  Tap to Unlock"
             textSize = 13f
-            setTextColor(Color.parseColor("#08080D"))
+            setTextColor(Color.parseColor("#08080B"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            background = pillBg("#D6B879", 16, null)
+            background = pillBg("#E8C47A", 16, null)
             setPadding(dp(16), dp(10), dp(16), dp(10))
             visibility = View.GONE
             setOnClickListener { toggleTouchLock(false) }
@@ -186,11 +186,11 @@ class PlayerActivity : Activity() {
             dockRow.addView(v, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
         }
 
-        addGap(makeChip("🔒 Lock", "#D6B879") { toggleTouchLock(true) })
-        addGap(makeChip("🎧 Audio / Sub", "#16B8A6") { showAudioSubtitleDialog() })
-        addGap(makeChip("字幕 Subtitle Style", "#D6B879") { openSubtitleStyleDialog() })
-        addGap(makeChip("🎚 Equalizer", "#D6B879") { openAudioEffectsDialog() })
-        addGap(makeChip("⧉ PiP", "#6EE7B7") { enterPiP() })
+        addGap(makeChip("🔒 Lock", "#E8C47A") { toggleTouchLock(true) })
+        addGap(makeChip("🎧 Audio / Sub", "#AAA4B4") { showAudioSubtitleDialog() })
+        addGap(makeChip("字幕 Subtitle Style", "#E8C47A") { openSubtitleStyleDialog() })
+        addGap(makeChip("🎚 Equalizer", "#E8C47A") { openAudioEffectsDialog() })
+        addGap(makeChip("⧉ PiP", "#E8C47A") { enterPiP() })
         addGap(makeChip("⚡ ${speeds[speedIndex]}x") { cycleSpeed() })
         addGap(makeChip("🔁 A-B") { toggleAbLoop() })
         addGap(makeChip("⛶ Fit/Zoom") { cycleResize() })
@@ -712,6 +712,11 @@ class PlayerActivity : Activity() {
         releaseAudioEffects()
         player?.release()
         player = null
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (player == null && videoUri != null && ::playerView.isInitialized) initPlayer()
     }
 
     override fun onPause() {

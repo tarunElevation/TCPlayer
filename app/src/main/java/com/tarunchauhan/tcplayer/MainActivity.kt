@@ -132,10 +132,10 @@ class MainActivity : Activity() {
         }
         loadThumb(thumb, folder.sampleUri)
 
-        val badge = makeText(18f, "#D6B879", bold = true).apply {
+        val badge = makeText(18f, "#E8C47A", bold = true).apply {
             text = "▦"
             gravity = Gravity.CENTER
-            background = squircle("#1B292B", 10)
+            background = squircle("#1F1D27", 10)
         }
 
         val thumbBox = android.widget.FrameLayout(this).apply {
@@ -152,7 +152,7 @@ class MainActivity : Activity() {
                 text = folder.name
                 maxLines = 1
             })
-            addView(makeText(12.5f, "#16B8A6").apply {
+            addView(makeText(12.5f, "#AAA4B4").apply {
                 text = "${folder.items.size} videos"
                 setPadding(0, dp(3), 0, 0)
             })
@@ -166,7 +166,7 @@ class MainActivity : Activity() {
         return LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = squircle("#111A1E", 18, "#29383A")
+            background = squircle("#15141B", 18, "#2A2733")
             addView(thumbBox)
             addView(infoCol, LinearLayout.LayoutParams(0, -2, 1f))
             addView(arrow)
@@ -188,7 +188,7 @@ class MainActivity : Activity() {
                 text = video.name
                 maxLines = 2
             })
-            addView(makeText(12f, "#16B8A6").apply {
+            addView(makeText(12f, "#AAA4B4").apply {
                 text = "${video.folderName}  •  ${video.info}"
                 maxLines = 1
                 setPadding(0, dp(3), 0, 0)
@@ -198,7 +198,7 @@ class MainActivity : Activity() {
         return LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = squircle("#111A1E", 18, "#29383A")
+            background = squircle("#15141B", 18, "#2A2733")
             addView(image, dp(112), dp(68))
             addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         }
@@ -210,7 +210,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            setBackgroundColor(Color.parseColor("#080B0E"))
+            setBackgroundColor(Color.parseColor("#08080B"))
         }
 
         // Top Bar with Title + Separate Settings Squircle Icon
@@ -219,13 +219,13 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(10))
         }
-        val titleTv = makeText(23f, "#D6B879", bold = true).apply {
+        val titleTv = makeText(23f, "#E8C47A", bold = true).apply {
             text = "MXTc Player"
         }
         val settingsBtn = makeText(18f, "#FFFFFF", bold = true).apply {
             text = "⚙"
             gravity = Gravity.CENTER
-            background = squircle("#172326", 14, "#31504D")
+            background = squircle("#15141B", 14, "#2A2733")
             setOnClickListener { openSettingsDialog() }
         }
         topBar.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
@@ -237,7 +237,7 @@ class MainActivity : Activity() {
             setSingleLine()
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#849397"))
-            background = squircle("#12191D", 14, "#252336")
+            background = squircle("#15141B", 14, "#2A2733")
             setPadding(dp(16), dp(11), dp(16), dp(11))
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable) {
@@ -288,7 +288,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(8), dp(14), dp(4))
         }
-        folderBadgeTv = makeText(13f, "#16B8A6", bold = true).apply {
+        folderBadgeTv = makeText(13f, "#AAA4B4", bold = true).apply {
             text = "Folders"
             setOnClickListener {
                 if (activeFolder != null) {
@@ -297,9 +297,9 @@ class MainActivity : Activity() {
                 }
             }
         }
-        modeToggleBtn = makeText(12f, "#D6B879", bold = true).apply {
+        modeToggleBtn = makeText(12f, "#E8C47A", bold = true).apply {
             text = "▦  Folders"
-            background = squircle("#172326", 12, "#31504D")
+            background = squircle("#15141B", 12, "#2A2733")
             setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
                 activeFolder = null
@@ -346,8 +346,8 @@ class MainActivity : Activity() {
     private fun updateCategoryStyles() {
         categoryButtons.forEach { (key, btn) ->
             val selected = key == activeCategory
-            btn.background = if (selected) squircle("#D6B879", 14) else squircle("#12191D", 14, "#252336")
-            btn.setTextColor(Color.parseColor(if (selected) "#080B0E" else "#CFCBE6"))
+            btn.background = if (selected) squircle("#E8C47A", 14) else squircle("#15141B", 14, "#2A2733")
+            btn.setTextColor(Color.parseColor(if (selected) "#08080B" else "#CFCBE6"))
         }
     }
 
