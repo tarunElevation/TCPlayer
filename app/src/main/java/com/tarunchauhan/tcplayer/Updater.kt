@@ -98,37 +98,84 @@ fun checkUpdate(activity: Activity) {
             updateHandler.post {
                 if (activity.isFinishing || activity.isDestroyed) return@post
 
+                val white = android.graphics.Color.WHITE
+                val dark = android.graphics.Color.rgb(35, 35, 35)
+                val blue = android.graphics.Color.rgb(0, 122, 255)
+                val red = android.graphics.Color.rgb(190, 55, 55)
+
                 val container = android.widget.LinearLayout(activity).apply {
                     orientation = android.widget.LinearLayout.VERTICAL
-                    setPadding(48, 24, 48, 8)
+                    setPadding(22, 18, 22, 18)
+                    setBackgroundColor(white)
                 }
-                val status = TextView(activity).apply {
-                    text = "New version $latestVersion is available."
-                    textSize = 16f
+
+                fun makeCard(): android.graphics.drawable.GradientDrawable {
+                    return android.graphics.drawable.GradientDrawable().apply {
+                        setColor(white)
+                        setStroke(1, android.graphics.Color.rgb(190, 190, 205))
+                        cornerRadius = 13f
+                    }
                 }
-                val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+
+                fun makeText(value: String, size: Float, color: Int, bold: Boolean = false) =
+                    TextView(activity).apply {
+                        text = value
+                        textSize = size
+                        setTextColor(color)
+                        if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+                    }
+
+                val fileInfo = makeText(
+                    "File name: $apkName\nSize: ${readableMB(apkSize)}\nType: APK",
+                    14f, dark
+                ).apply {
+                    setPadding(16, 15, 16, 15)
+                    background = makeCard()
+                }
+                container.addView(fileInfo)
+
+                val progress = ProgressBar(
+                    activity, null,
+                    android.R.attr.progressBarStyleHorizontal
+                ).apply {
                     max = 100
                     progress = 0
+                    progressTintList = android.content.res.ColorStateList.valueOf(blue)
+                    progressBackgroundTintList =
+                        android.content.res.ColorStateList.valueOf(
+                            android.graphics.Color.rgb(225, 225, 230)
+                        )
                 }
-                val details = TextView(activity).apply {
-                    text = "Tap Download to start."
-                    textSize = 13f
-                    setPadding(0, 12, 0, 8)
+                container.addView(progress, android.widget.LinearLayout.LayoutParams(
+                    -1, 12
+                ).apply {
+                    topMargin = 18
+                    bottomMargin = 18
+                })
+
+                val downloadCard = android.widget.LinearLayout(activity).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    setPadding(16, 14, 16, 14)
+                    background = makeCard()
                 }
-                container.addView(TextView(activity).apply {
-                    text = "File name: $apkName\nSize: ${readableMB(apkSize)}\nType: APK"
-                    textSize = 14f
-                    setPadding(0, 0, 0, 16)
-                })
-                container.addView(status)
-                container.addView(progress)
-                container.addView(details)
-                container.addView(TextView(activity).apply {
-                    text = "Please don't close this app while downloading."
-                    textSize = 13f
-                    setTextColor(android.graphics.Color.parseColor("#FF5C5C"))
-                    setPadding(0, 8, 0, 0)
-                })
+
+                val status = makeText("Downloading:", 15f, dark, true)
+                val details = makeText("Preparing download...", 14f, dark).apply {
+                    setPadding(0, 10, 0, 0)
+                    setLineSpacing(5f, 1f)
+                }
+
+                downloadCard.addView(status)
+                downloadCard.addView(details)
+                container.addView(downloadCard)
+
+                val warning = makeText(
+                    "Please don't close this app while downloading.",
+                    13f, red
+                ).apply {
+                    setPadding(4, 18, 4, 4)
+                }
+                container.addView(warning)
 
                 var downloadedFile: File? = null
                 var downloading = false

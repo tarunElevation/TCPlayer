@@ -12,7 +12,7 @@ android {
         targetSdk 36
         versionCode build
         versionName "1.$build"
-        buildConfigField 'String', 'REPO', "\"${System.getenv('GITHUB_REPOSITORY') ?: ''}\""
+        buildConfigField 'String', 'REPO', "\"${System.getenv('GITHUB_REPOSITORY') ?: 'tarunElevation/TCPlayer'}\""
     }
     buildFeatures { buildConfig true }
     signingConfigs {

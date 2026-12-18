@@ -218,14 +218,50 @@ class PlayerActivity : Activity() {
     }
 
     private fun layoutDock() {
-        val perRow = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 6 else 4
-        chips.forEach { (it.parent as? LinearLayout)?.removeView(it) }
         controlDock.removeAllViews()
-        chips.chunked(perRow).forEach { group ->
-            val row = LinearLayout(this)
-            group.forEach { row.addView(it, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }) }
-            controlDock.addView(row)
+        controlDock.orientation = LinearLayout.HORIZONTAL
+        controlDock.setPadding(dp(12), dp(30), dp(12), dp(8))
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pillBg("#E6101018", 22, "#4A4054")
+            elevation = dp(12).toFloat()
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
+
+        val lockButton = chips.firstOrNull() ?: return
+        (lockButton.parent as? LinearLayout)?.removeView(lockButton)
+        lockButton.text = "🔒  LOCK"
+        lockButton.textSize = 12f
+        topBar.addView(lockButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            setMargins(dp(3), 0, dp(6), 0)
+        })
+
+        val moreButton = TextView(this).apply {
+            text = "⋮  MORE OPTIONS"
+            textSize = 12f
+            maxLines = 1
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#101014"))
+            background = pillBg("#E8C47A", 16, null)
+            setPadding(dp(16), 0, dp(16), 0)
+            elevation = dp(4).toFloat()
+            setOnClickListener {
+                if (isTouchLocked) return@setOnClickListener
+                val options = chips.drop(1)
+                AlertDialog.Builder(this@PlayerActivity)
+                    .setTitle("MORE OPTIONS")
+                    .setItems(options.map { it.text.toString() }.toTypedArray()) { _, index ->
+                        options.getOrNull(index)?.performClick()
+                    }
+                    .setNegativeButton("CLOSE", null)
+                    .show()
+            }
+        }
+        topBar.addView(moreButton, LinearLayout.LayoutParams(-2, dp(44)))
+        controlDock.addView(topBar, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun restartHideTimer() {
