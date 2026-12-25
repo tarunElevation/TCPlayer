@@ -51,7 +51,7 @@ class MainActivity : Activity() {
     private var allVideos = listOf<VideoItem>()
     private var activeFolder: String? = null
     private var activeCategory = "ALL"
-    private var viewModeFolders = true
+    private var viewModeFolders = false
     private var query = ""
     private var openingPlayer = false
 
@@ -138,52 +138,92 @@ class MainActivity : Activity() {
         if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert
         else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
 
-    private fun card(uri: Uri, title: String, sub: String): View {
+    private fun card(uri: Uri, title: String, sub: String, onMore: (() -> Unit)? = null): View {
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = squircle(cLine, 18)
+            background = squircle(cLine, 14)
             clipToOutline = true
         }
         loadThumb(image, uri)
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            if (layoutMode == 0) setPadding(dp(12), 0, 0, 0) else setPadding(dp(2), dp(8), dp(2), 0)
-            addView(makeText(14.5f, cText, bold = true).apply {
+            setPadding(dp(12), 0, 0, 0)
+            addView(makeText(15f, cText, bold = true).apply {
                 text = title
                 setLines(2)
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
-            addView(makeText(12f, "#64748B").apply {
-                text = sub
-                setSingleLine()
-            })
+            addView(makeText(12.5f, "#7C7C85").apply { text = sub })
+        }
+        val dots = makeText(22f, cText, bold = true).apply {
+            text = "⋮"
+            gravity = Gravity.CENTER
+            isFocusable = false
+            contentDescription = "More options"
+            visibility = if (onMore == null) View.GONE else View.VISIBLE
+            setOnClickListener { onMore?.invoke() }
+        }
+        val info = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(dots, LinearLayout.LayoutParams(dp(36), dp(48)))
         }
         return LinearLayout(this).apply {
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = squircle(cCard, 24)
+            setPadding(dp(10), dp(10), dp(6), dp(10))
+            background = squircle(cCard, 22, cLine)
             if (layoutMode == 0) {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(image, LinearLayout.LayoutParams(dp(112), dp(68)))
-                addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(image, LinearLayout.LayoutParams(dp(112), dp(72)))
+                addView(info, LinearLayout.LayoutParams(0, -2, 1f))
             } else {
                 orientation = LinearLayout.VERTICAL
                 val h = resources.displayMetrics.widthPixels / columns() * 9 / 16
                 addView(image, LinearLayout.LayoutParams(-1, h))
-                addView(col, LinearLayout.LayoutParams(-1, -2))
+                addView(info, LinearLayout.LayoutParams(-1, -2))
             }
         }
+    }
+
+    private fun videoMenu(video: VideoItem) {
+        val hidden = video.uri.toString() in privateSet()
+        val items = mutableListOf("Play", "Share", if (hidden) "Private से निकालें" else "Private में डालें", "Info")
+        if (Build.VERSION.SDK_INT >= 30) items.add("Delete")
+        dialog().setTitle(video.name).setItems(items.toTypedArray()) { _, which ->
+            when (which) {
+                0 -> {
+                    openingPlayer = true
+                    startActivity(Intent(this, PlayerActivity::class.java).setData(video.uri))
+                }
+                1 -> {
+                    val send = Intent(Intent.ACTION_SEND).setType("video/*")
+                        .putExtra(Intent.EXTRA_STREAM, video.uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    send.clipData = android.content.ClipData.newRawUri(video.name, video.uri)
+                    startActivity(Intent.createChooser(send, "Share"))
+                }
+                2 -> togglePrivate(video)
+                3 -> dialog().setTitle("Info")
+                    .setMessage("${video.name}\n\n${video.info}\n\nFolder: ${video.folderName}")
+                    .setPositiveButton("OK", null).show()
+                4 -> if (Build.VERSION.SDK_INT >= 30) {
+                    // Android shows its own confirmation before deleting
+                    val ask = MediaStore.createDeleteRequest(contentResolver, listOf(video.uri))
+                    startIntentSenderForResult(ask.intentSender, 8, null, 0, 0, 0)
+                }
+            }
+        }.show()
     }
 
     private fun buildFolderRow(folder: FolderGroup): View =
         card(folder.sampleUri, "📁 " + folder.name, "${folder.items.size} videos")
 
     private fun buildVideoRow(video: VideoItem): View =
-        card(video.uri, video.name, video.info)
+        card(video.uri, video.name, video.info) { videoMenu(video) }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val ui = getSharedPreferences("mxtc_player", MODE_PRIVATE)
-        layoutMode = ui.getInt("layout_mode", 1)
+        layoutMode = ui.getInt("home_layout", 0)
         dark = when (ui.getInt("theme", 0)) {
             1 -> false
             2 -> true
@@ -203,46 +243,17 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(10))
         }
-        val titleTv = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(ImageView(this@MainActivity).apply { setImageResource(R.mipmap.ic_launcher) },
-                LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(8) })
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(makeText(18f, cText).apply {
-                    text = "MX TCPlayer"
-                    typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
-                    setSingleLine()
-                })
-                addView(makeText(10f, "#0381FE", bold = true).apply { text = "M.X. T.C.P." })
-            })
-        }
-        val settingsBtn = makeText(18f, cText, bold = true).apply {
-            text = "⚙"
-            gravity = Gravity.CENTER
-            background = squircle(cCard, 24)
-            setOnClickListener { openSettingsDialog() }
-        }
-        topBar.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
-        val shareBtn = makeText(13f, "#FFFFFF", bold = true).apply {
-            text = "Share"
-            gravity = Gravity.CENTER
-            background = squircle("#0381FE", 14)
-            setPadding(dp(14), 0, dp(14), 0)
+        topBar.background = squircle(cCard, 24, cLine)
+        topBar.addView(makeText(28f, cText).apply {
+            text = "MX TC P."
+            typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        topBar.addView(ImageView(this).apply {
+            setImageResource(android.R.drawable.ic_menu_share)
+            setColorFilter(Color.parseColor(cText))
+            contentDescription = "Share app"
             setOnClickListener { openShareDialog() }
-        }
-        topBar.addView(shareBtn, LinearLayout.LayoutParams(-2, dp(42)).apply { rightMargin = dp(8) })
-        val layoutBtn = makeText(18f, cText, bold = true).apply {
-            text = "▦"
-            gravity = Gravity.CENTER
-            background = squircle(cCard, 24)
-            setOnClickListener {
-                ui.edit().putInt("layout_mode", (layoutMode + 1) % 3).apply()
-                recreate()
-            }
-        }
-        topBar.addView(layoutBtn, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(8) })
-        topBar.addView(settingsBtn, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         // Search Box
         val search = EditText(this).apply {
@@ -311,7 +322,7 @@ class MainActivity : Activity() {
             }
         }
         modeToggleBtn = makeText(12f, "#0381FE", bold = true).apply {
-            text = "▦  Folders"
+            text = "▤  Folders"
             background = squircle(cCard, 24)
             setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
@@ -348,7 +359,36 @@ class MainActivity : Activity() {
             if (showingFolders()) false else { togglePrivate(videoRows[position]); true }
         }
 
-        root.addView(topBar)
+        root.addView(topBar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(10), dp(12), 0) })
+        search.visibility = View.GONE
+        catScroll.visibility = View.GONE
+        val tools = LinearLayout(this).apply {
+            gravity = Gravity.END
+            setPadding(dp(12), dp(8), dp(12), dp(6))
+        }
+        fun tool(symbol: String, action: () -> Unit) {
+            tools.addView(makeText(18f, cText, bold = true).apply {
+                text = symbol
+                gravity = Gravity.CENTER
+                background = squircle(cCard, 14, cLine)
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(8) })
+        }
+        tool("⌕") {
+            val show = search.visibility != View.VISIBLE
+            search.visibility = if (show) View.VISIBLE else View.GONE
+            catScroll.visibility = search.visibility
+            if (!show) {
+                search.setText("")
+                showCategory("ALL")
+            }
+        }
+        tool("▦") {
+            ui.edit().putInt("home_layout", (layoutMode + 1) % 3).apply()
+            recreate()
+        }
+        tool("⚙") { openSettingsDialog() }
+        root.addView(tools)
         root.addView(search, LinearLayout.LayoutParams(-1, -2).apply {
             setMargins(dp(12), 0, dp(12), 0)
         })
@@ -443,7 +483,7 @@ class MainActivity : Activity() {
         dialog().setTitle("Settings").setItems(options) { _, which ->
             when (which) {
                 0 -> choose("Theme", arrayOf("Auto (System)", "Light", "Dark"), "theme")
-                1 -> choose("Layout", arrayOf("List", "Grid", "Large Thumbnail"), "layout_mode")
+                1 -> choose("Layout", arrayOf("List", "Grid", "Large Thumbnail"), "home_layout")
                 2 -> {
                     prefs.edit().putLong("seek_step", if (seek == 10000L) 20000L else 10000L).apply()
                     openSettingsDialog()
@@ -486,7 +526,7 @@ class MainActivity : Activity() {
     private fun choose(title: String, items: Array<String>, key: String) {
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         dialog().setTitle(title)
-            .setSingleChoiceItems(items, prefs.getInt(key, if (key == "layout_mode") 1 else 0)) { d, i ->
+            .setSingleChoiceItems(items, prefs.getInt(key, 0)) { d, i ->
                 prefs.edit().putInt(key, i).apply()
                 d.dismiss()
                 recreate()
@@ -605,7 +645,8 @@ class MainActivity : Activity() {
                 MediaStore.Video.Media.DURATION,
                 MediaStore.Video.Media.WIDTH,
                 MediaStore.Video.Media.HEIGHT,
-                MediaStore.Video.Media.RELATIVE_PATH
+                MediaStore.Video.Media.RELATIVE_PATH,
+                MediaStore.Video.Media.SIZE
             )
         } else {
             arrayOf(
@@ -614,7 +655,8 @@ class MainActivity : Activity() {
                 MediaStore.Video.Media.DURATION,
                 MediaStore.Video.Media.WIDTH,
                 MediaStore.Video.Media.HEIGHT,
-                MediaStore.Video.Media.DATA
+                MediaStore.Video.Media.DATA,
+                MediaStore.Video.Media.SIZE
             )
         }
 
@@ -643,7 +685,8 @@ class MainActivity : Activity() {
                     px >= 1920 -> "  •  HD"
                     else -> ""
                 }
-                val info = DateUtils.formatElapsedTime(durMs / 1000) + q
+                val info = android.text.format.Formatter.formatShortFileSize(this, c.getLong(6)) + "  •  " +
+                    DateUtils.formatElapsedTime(durMs / 1000) + q
                 found.add(
                     VideoItem(
                         uri = ContentUris.withAppendedId(base, id),
