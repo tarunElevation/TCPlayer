@@ -548,14 +548,11 @@ class PlayerActivity : Activity() {
         exo.setMediaItem(buildMediaItem(videoUri!!, subtitleUri))
         applySubtitleStyle()
         exo.addListener(object : androidx.media3.common.Player.Listener {
-            private var muted = false
-            private var oldVolume = 1f
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
                 val on = getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("mute_bad_words", false)
                 val bad = on && cueGroup.cues.any { hasBadWord(it.text?.toString() ?: "") }
-                if (bad == muted) return
-                muted = bad
-                if (bad) { oldVolume = exo.volume; exo.volume = 0f } else exo.volume = oldVolume
+                subMute = bad
+                applyMute(exo)
             }
         })
 
@@ -568,6 +565,7 @@ class PlayerActivity : Activity() {
         exo.prepare()
         exo.playWhenReady = true
         startBlurWatch(exo)
+        startSpeechMute(exo)
     }
 
     private val badWords = setOf(
@@ -647,6 +645,31 @@ class PlayerActivity : Activity() {
         val out = Array(1) { FloatArray(5) } // drawings, hentai, neutral, porn, sexy
         model.run(input, out)
         return out[0][1] + out[0][3] > 0.6f || out[0][4] > 0.85f
+    }
+
+    private var subMute = false
+    private var speechMute = false
+
+    private fun applyMute(exo: ExoPlayer) {
+        exo.volume = if (subMute || speechMute) 0f else 1f
+    }
+
+    private fun startSpeechMute(exo: ExoPlayer) {
+        subMute = false
+        speechMute = false
+        if (!getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("speech_mute", false)) return
+        val muter = SpeechMuter(applicationContext, videoUri ?: return, exo.currentPosition, ::hasBadWord) {
+            msg -> ui.post { if (player === exo) showHud(msg) }
+        }
+        muter.start()
+        ui.post(object : Runnable {
+            override fun run() {
+                if (player !== exo) { muter.stopped = true; return }
+                speechMute = muter.isBadAt(exo.currentPosition)
+                applyMute(exo)
+                ui.postDelayed(this, 100L)
+            }
+        })
     }
 
     private fun buildMediaItem(vUri: Uri, subUri: Uri?): MediaItem {

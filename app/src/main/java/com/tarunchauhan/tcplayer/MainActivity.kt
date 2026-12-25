@@ -437,7 +437,8 @@ class MainActivity : Activity() {
         val seek = prefs.getLong("seek_step", 10000L)
         val options = arrayOf("Theme", "Layout", "Double-Tap Seek: ${seek / 1000}s", "About", "Check for Update",
             "गाली Mute: " + if (prefs.getBoolean("mute_bad_words", false)) "ON" else "OFF",
-            "Auto Blur: " + if (prefs.getBoolean("auto_blur", false)) "ON" else "OFF")
+            "Auto Blur: " + if (prefs.getBoolean("auto_blur", false)) "ON" else "OFF",
+            "आवाज़ से गाली Mute: " + if (prefs.getBoolean("speech_mute", false)) "ON" else "OFF")
         dialog().setTitle("Settings").setItems(options) { _, which ->
             when (which) {
                 0 -> choose("Theme", arrayOf("Auto (System)", "Light", "Dark"), "theme")
@@ -450,6 +451,15 @@ class MainActivity : Activity() {
                     .setMessage("MXTc Player (${BuildConfig.VERSION_NAME})\nBuild by Tarun Chauhan")
                     .setPositiveButton("OK", null).show()
                 4 -> checkUpdate(this)
+                7 -> {
+                    val on = prefs.getBoolean("speech_mute", false)
+                    dialog().setTitle("आवाज़ से गाली Mute")
+                        .setMessage("हिंदी और English गालियाँ सुनकर आवाज़ बंद करता है।\n\nपहली बार लगभग 90 MB मॉडल download होंगे (Wi-Fi रखें)। वीडियो चलने के साथ scan होता है, इसलिए शुरू की या आगे कूदने पर कुछ गालियाँ छूट सकती हैं। पहचान हर बार सही नहीं होती।")
+                        .setPositiveButton(if (on) "बंद करें" else "चालू करें") { _, _ ->
+                            prefs.edit().putBoolean("speech_mute", !on).apply()
+                        }
+                        .setNegativeButton("Cancel", null).show()
+                }
                 6 -> {
                     val on = prefs.getBoolean("auto_blur", false)
                     dialog().setTitle("Auto Blur")
