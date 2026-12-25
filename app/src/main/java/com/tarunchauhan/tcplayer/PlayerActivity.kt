@@ -567,6 +567,7 @@ class PlayerActivity : Activity() {
         }
         exo.prepare()
         exo.playWhenReady = true
+        startBlurWatch(exo)
     }
 
     private val badWords = setOf(
@@ -577,6 +578,76 @@ class PlayerActivity : Activity() {
 
     private fun hasBadWord(text: String) =
         text.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{M}]+")).any { it in badWords }
+
+    private var blurCover: android.widget.ImageView? = null
+    private var blurModel: org.tensorflow.lite.Interpreter? = null
+    private val blurWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun startBlurWatch(exo: ExoPlayer) {
+        val frame = playerView.overlayFrameLayout ?: return
+        blurCover?.let { frame.removeView(it) }
+        val cover = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_XY
+            setBackgroundColor(android.graphics.Color.BLACK)
+            visibility = android.view.View.GONE
+        }
+        blurCover = cover
+        frame.addView(cover, FrameLayout.LayoutParams(-1, -1))
+        if (!getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("auto_blur", false)) return
+        var holdUntil = 0L
+        var busy = false
+        ui.post(object : Runnable {
+            override fun run() {
+                if (player !== exo) return
+                ui.postDelayed(this, 500L)
+                val surface = playerView.videoSurfaceView as? android.view.SurfaceView ?: return
+                if (busy || !exo.isPlaying || !surface.holder.surface.isValid) return
+                busy = true
+                val shot = Bitmap.createBitmap(224, 224, Bitmap.Config.ARGB_8888)
+                android.view.PixelCopy.request(surface, shot, { result ->
+                    if (result != android.view.PixelCopy.SUCCESS) { busy = false }
+                    else blurWorker.execute {
+                        val bad = try { isExplicit(shot) } catch (_: Throwable) {
+                            ui.post { showHud("BLUR MODEL ERROR") }
+                            false
+                        }
+                        ui.post {
+                            busy = false
+                            if (player !== exo) return@post
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (bad) {
+                                holdUntil = now + 2000L
+                                cover.setImageBitmap(Bitmap.createScaledBitmap(shot, 12, 12, true))
+                                cover.visibility = android.view.View.VISIBLE
+                            } else if (now > holdUntil) cover.visibility = android.view.View.GONE
+                        }
+                    }
+                }, ui)
+            }
+        })
+    }
+
+    private fun isExplicit(shot: Bitmap): Boolean {
+        val model = blurModel ?: run {
+            val bytes = assets.open("nsfw.tflite").use { it.readBytes() }
+            val buf = java.nio.ByteBuffer.allocateDirect(bytes.size).order(java.nio.ByteOrder.nativeOrder())
+            buf.put(bytes)
+            buf.rewind()
+            org.tensorflow.lite.Interpreter(buf).also { blurModel = it }
+        }
+        val pixels = IntArray(224 * 224)
+        shot.getPixels(pixels, 0, 224, 0, 0, 224, 224)
+        val input = java.nio.ByteBuffer.allocateDirect(224 * 224 * 3 * 4).order(java.nio.ByteOrder.nativeOrder())
+        for (c in pixels) {
+            input.putFloat((c shr 16 and 255) / 255f)
+            input.putFloat((c shr 8 and 255) / 255f)
+            input.putFloat((c and 255) / 255f)
+        }
+        input.rewind()
+        val out = Array(1) { FloatArray(5) } // drawings, hentai, neutral, porn, sexy
+        model.run(input, out)
+        return out[0][1] + out[0][3] > 0.6f || out[0][4] > 0.85f
+    }
 
     private fun buildMediaItem(vUri: Uri, subUri: Uri?): MediaItem {
         val builder = MediaItem.Builder().setUri(vUri)
