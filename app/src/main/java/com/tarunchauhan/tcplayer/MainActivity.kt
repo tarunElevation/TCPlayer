@@ -27,7 +27,7 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ListView
+import android.widget.GridView
 import android.widget.TextView
 import java.io.File
 import java.util.Locale
@@ -95,7 +95,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 29) {
             worker.execute {
                 try {
-                    val bmp = contentResolver.loadThumbnail(uri, Size(320, 200), null)
+                    val bmp = contentResolver.loadThumbnail(uri, Size(480, 270), null)
                     thumbs.put(uri, bmp)
                     image.post {
                         if (image.tag == uri) image.setImageBitmap(bmp)
@@ -124,93 +124,76 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun buildFolderRow(folder: FolderGroup): View {
-        val thumb = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            background = squircle("#EFF3F9", 12)
-            clipToOutline = true
-        }
-        loadThumb(thumb, folder.sampleUri)
+    private var dark = false
+    private var layoutMode = 0
+    private val cBg get() = if (dark) "#0F1117" else "#F4F6FA"
+    private val cCard get() = if (dark) "#1A1D26" else "#FFFFFF"
+    private val cLine get() = if (dark) "#2A2E3A" else "#E8EDF5"
+    private val cText get() = if (dark) "#F8FAFC" else "#0F172A"
 
-        val badge = makeText(18f, "#2563EB", bold = true).apply {
-            text = "▦"
-            gravity = Gravity.CENTER
-            background = squircle("#1F1D27", 10)
-        }
+    private fun columns() = if (layoutMode == 1) maxOf(2, resources.configuration.screenWidthDp / 180) else 1
 
-        val thumbBox = android.widget.FrameLayout(this).apply {
-            addView(thumb, android.widget.FrameLayout.LayoutParams(dp(104), dp(66)))
-            addView(badge, android.widget.FrameLayout.LayoutParams(dp(28), dp(28), Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(0, 0, dp(4), dp(4))
-            })
-        }
+    private fun dialog() = AlertDialog.Builder(this,
+        if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert
+        else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
 
-        val infoCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, dp(8), 0)
-            addView(makeText(15.5f, "#FFFFFF", bold = true).apply {
-                text = folder.name
-                maxLines = 1
-            })
-            addView(makeText(12.5f, "#64748B").apply {
-                text = "${folder.items.size} videos"
-                setPadding(0, dp(3), 0, 0)
-            })
-        }
-
-        val arrow = makeText(18f, "#8E8CA8", bold = true).apply {
-            text = "›"
-            setPadding(dp(6), 0, dp(4), 0)
-        }
-
-        return LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = squircle("#FFFFFF", 18, "#E8EDF5")
-            addView(thumbBox)
-            addView(infoCol, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(arrow)
-        }
-    }
-
-    private fun buildVideoRow(video: VideoItem): View {
+    private fun card(uri: Uri, title: String, sub: String): View {
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = squircle("#EFF3F9", 12)
+            background = squircle(cLine, 12)
             clipToOutline = true
         }
-        loadThumb(image, video.uri)
-
-        val text = LinearLayout(this).apply {
+        loadThumb(image, uri)
+        val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, 0, 0)
-            addView(makeText(15f, "#FFFFFF", bold = true).apply {
-                text = video.name
-                maxLines = 2
+            if (layoutMode == 0) setPadding(dp(12), 0, 0, 0) else setPadding(dp(2), dp(8), dp(2), 0)
+            addView(makeText(14.5f, cText, bold = true).apply {
+                text = title
+                setLines(2)
+                ellipsize = android.text.TextUtils.TruncateAt.END
             })
             addView(makeText(12f, "#64748B").apply {
-                text = "${video.folderName}  •  ${video.info}"
-                maxLines = 1
-                setPadding(0, dp(3), 0, 0)
+                text = sub
+                setSingleLine()
             })
         }
-
         return LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = squircle("#FFFFFF", 18, "#E8EDF5")
-            addView(image, dp(112), dp(68))
-            addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+            background = squircle(cCard, 18, cLine)
+            if (layoutMode == 0) {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(image, LinearLayout.LayoutParams(dp(112), dp(68)))
+                addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+            } else {
+                orientation = LinearLayout.VERTICAL
+                val h = resources.displayMetrics.widthPixels / columns() * 9 / 16
+                addView(image, LinearLayout.LayoutParams(-1, h))
+                addView(col, LinearLayout.LayoutParams(-1, -2))
+            }
         }
     }
+
+    private fun buildFolderRow(folder: FolderGroup): View =
+        card(folder.sampleUri, "📁 " + folder.name, "${folder.items.size} videos")
+
+    private fun buildVideoRow(video: VideoItem): View =
+        card(video.uri, video.name, video.info)
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        val ui = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        layoutMode = ui.getInt("layout_mode", 0)
+        dark = when (ui.getInt("theme", 0)) {
+            1 -> false
+            2 -> true
+            else -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            setBackgroundColor(Color.parseColor("#F4F6FA"))
+            setBackgroundColor(Color.parseColor(cBg))
         }
 
         // Top Bar with Title + Separate Settings Squircle Icon
@@ -219,25 +202,39 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(10))
         }
-        val titleTv = makeText(23f, "#2563EB", bold = true).apply {
-            text = "MXTc Player"
+        val titleTv = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(makeText(23f, "#2563EB", bold = true).apply { text = "M" })
+            addView(ImageView(this@MainActivity).apply { setImageResource(R.mipmap.ic_launcher) },
+                LinearLayout.LayoutParams(dp(30), dp(30)))
+            addView(makeText(23f, "#2563EB", bold = true).apply { text = "c Player" })
         }
-        val settingsBtn = makeText(18f, "#FFFFFF", bold = true).apply {
+        val settingsBtn = makeText(18f, cText, bold = true).apply {
             text = "⚙"
             gravity = Gravity.CENTER
-            background = squircle("#FFFFFF", 14, "#E8EDF5")
+            background = squircle(cCard, 14, cLine)
             setOnClickListener { openSettingsDialog() }
         }
         topBar.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
+        val layoutBtn = makeText(18f, cText, bold = true).apply {
+            text = "▦"
+            gravity = Gravity.CENTER
+            background = squircle(cCard, 14, cLine)
+            setOnClickListener {
+                ui.edit().putInt("layout_mode", (layoutMode + 1) % 3).apply()
+                recreate()
+            }
+        }
+        topBar.addView(layoutBtn, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(8) })
         topBar.addView(settingsBtn, LinearLayout.LayoutParams(dp(42), dp(42)))
 
         // Search Box
         val search = EditText(this).apply {
             hint = "⌕  Search videos, folders..."
             setSingleLine()
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor(cText))
             setHintTextColor(Color.parseColor("#94A3B8"))
-            background = squircle("#FFFFFF", 14, "#E8EDF5")
+            background = squircle(cCard, 14, cLine)
             setPadding(dp(16), dp(11), dp(16), dp(11))
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable) {
@@ -299,7 +296,7 @@ class MainActivity : Activity() {
         }
         modeToggleBtn = makeText(12f, "#2563EB", bold = true).apply {
             text = "▦  Folders"
-            background = squircle("#FFFFFF", 12, "#E8EDF5")
+            background = squircle(cCard, 12, cLine)
             setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
                 activeFolder = null
@@ -311,9 +308,11 @@ class MainActivity : Activity() {
         subBar.addView(folderBadgeTv, LinearLayout.LayoutParams(0, -2, 1f))
         subBar.addView(modeToggleBtn)
 
-        val list = ListView(this).apply {
-            divider = null
-            dividerHeight = dp(10)
+        val list = GridView(this).apply {
+            numColumns = columns()
+            horizontalSpacing = dp(10)
+            verticalSpacing = dp(10)
+            stretchMode = GridView.STRETCH_COLUMN_WIDTH
             setPadding(dp(12), dp(8), dp(12), dp(14))
             clipToPadding = false
             adapter = listAdapter
@@ -336,9 +335,13 @@ class MainActivity : Activity() {
         root.addView(subBar)
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        window.statusBarColor = Color.parseColor(cBg)
+        window.navigationBarColor = Color.parseColor(cBg)
+        window.decorView.systemUiVisibility = if (dark) 0 else
+            (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
 
         showSubscribeOnce()
-        checkUpdate(this)
+        if (state == null) checkUpdate(this)
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(permission), 1)
         }
@@ -364,41 +367,39 @@ class MainActivity : Activity() {
     private fun updateCategoryStyles() {
         categoryButtons.forEach { (key, btn) ->
             val selected = key == activeCategory
-            btn.background = if (selected) squircle("#2563EB", 14) else squircle("#FFFFFF", 14, "#E8EDF5")
-            btn.setTextColor(Color.parseColor(if (selected) "#F4F6FA" else "#334155"))
+            btn.background = if (selected) squircle("#2563EB", 14) else squircle(cCard, 14, cLine)
+            btn.setTextColor(Color.parseColor(if (selected) "#FFFFFF" else cText))
         }
     }
 
     private fun openSettingsDialog() {
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
-        val curSeek = (prefs.getLong("seek_step", 10000L) / 1000L).toInt()
-        val options = arrayOf(
-            "Double-Tap Seek: 10s / 20s (Toggle)",
-            "App Info & Build Details",
-            "Check for App Update"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("MXTc Player Settings")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> {
-                        val nextStep = if (curSeek == 10) 20000L else 10000L
-                        prefs.edit().putLong("seek_step", nextStep).apply()
-                        AlertDialog.Builder(this)
-                            .setMessage("Default double-tap seek set to ${nextStep / 1000}s")
-                            .setPositiveButton("OK", null).show()
-                    }
-                    1 -> {
-                        AlertDialog.Builder(this)
-                            .setTitle("About MXTc Player")
-                            .setMessage("MXTc Player (${BuildConfig.VERSION_NAME})\nBuild by Tarun Chauhan")
-                            .setPositiveButton("OK", null).show()
-                    }
-                    2 -> checkUpdate(this)
+        val seek = prefs.getLong("seek_step", 10000L)
+        val options = arrayOf("Theme", "Layout", "Double-Tap Seek: ${seek / 1000}s", "About", "Check for Update")
+        dialog().setTitle("Settings").setItems(options) { _, which ->
+            when (which) {
+                0 -> choose("Theme", arrayOf("Auto (System)", "Light", "Dark"), "theme")
+                1 -> choose("Layout", arrayOf("List", "Grid", "Large Thumbnail"), "layout_mode")
+                2 -> {
+                    prefs.edit().putLong("seek_step", if (seek == 10000L) 20000L else 10000L).apply()
+                    openSettingsDialog()
                 }
+                3 -> dialog().setTitle("About MXTc Player")
+                    .setMessage("MXTc Player (${BuildConfig.VERSION_NAME})\nBuild by Tarun Chauhan")
+                    .setPositiveButton("OK", null).show()
+                4 -> checkUpdate(this)
             }
-            .setNegativeButton("Close", null)
-            .show()
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun choose(title: String, items: Array<String>, key: String) {
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        dialog().setTitle(title)
+            .setSingleChoiceItems(items, prefs.getInt(key, 0)) { d, i ->
+                prefs.edit().putInt(key, i).apply()
+                d.dismiss()
+                recreate()
+            }.show()
     }
 
     override fun onResume() {
