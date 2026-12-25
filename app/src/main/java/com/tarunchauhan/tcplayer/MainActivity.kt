@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private var activeCategory = "ALL"
     private var viewModeFolders = true
     private var query = ""
+    private var openingPlayer = false
 
     private var folderRows = listOf<FolderGroup>()
     private var videoRows = listOf<VideoItem>()
@@ -272,6 +273,7 @@ class MainActivity : Activity() {
         val categories = listOf(
             "ALL" to "All Videos",
             "CONTINUE" to "Continue Watching",
+            "PRIVATE" to "🔒 Private",
             "RECORDINGS" to "Recordings",
             "CAMERA" to "Camera & Clips",
             "DOWNLOADS" to "Downloads & Movies"
@@ -281,10 +283,7 @@ class MainActivity : Activity() {
                 text = labelStr
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 setOnClickListener {
-                    activeCategory = key
-                    activeFolder = null
-                    updateCategoryStyles()
-                    refreshLists()
+                    if (key == "PRIVATE") unlockPrivate() else showCategory(key)
                 }
             }
             categoryButtons[key] = pill
@@ -338,9 +337,14 @@ class MainActivity : Activity() {
                     refreshLists()
                 } else {
                     val chosen = videoRows[position]
+                    openingPlayer = true
                     startActivity(Intent(this@MainActivity, PlayerActivity::class.java).setData(chosen.uri))
                 }
             }
+        }
+
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            if (showingFolders()) false else { togglePrivate(videoRows[position]); true }
         }
 
         root.addView(topBar)
@@ -389,7 +393,7 @@ class MainActivity : Activity() {
     }
 
     private fun showingFolders() =
-        viewModeFolders && activeCategory != "CONTINUE" && activeFolder == null && query.isBlank()
+        viewModeFolders && activeCategory != "CONTINUE" && activeCategory != "PRIVATE" && activeFolder == null && query.isBlank()
 
     private fun openShareDialog() {
         // A split install cannot be shared as one APK file
@@ -468,8 +472,52 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun privateSet(): Set<String> =
+        getSharedPreferences("mxtc_player", MODE_PRIVATE).getStringSet("private_videos", emptySet()) ?: emptySet()
+
+    private fun showCategory(key: String) {
+        activeCategory = key
+        activeFolder = null
+        updateCategoryStyles()
+        refreshLists()
+    }
+
+    private fun unlockPrivate() {
+        val guard = getSystemService(android.app.KeyguardManager::class.java)
+        val ask = guard.createConfirmDeviceCredentialIntent("Private", "फ़ोन का lock डालें")
+        if (ask == null) {
+            android.widget.Toast.makeText(this, "पहले फ़ोन में screen lock लगाएँ", android.widget.Toast.LENGTH_LONG).show()
+        } else startActivityForResult(ask, 7)
+    }
+
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        if (request == 7 && result == RESULT_OK) showCategory("PRIVATE")
+    }
+
+    private fun togglePrivate(video: VideoItem) {
+        val key = video.uri.toString()
+        val hidden = privateSet()
+        val isHidden = key in hidden
+        dialog().setTitle(video.name)
+            .setMessage(if (isHidden) "इसे Private से बाहर निकालें?"
+                else "इसे Private में डालें? यह सिर्फ़ इस ऐप में छिपेगा, Gallery में दिखता रहेगा।")
+            .setPositiveButton("हाँ") { _, _ ->
+                getSharedPreferences("mxtc_player", MODE_PRIVATE).edit()
+                    .putStringSet("private_videos", if (isHidden) hidden - key else hidden + key).apply()
+                refreshLists()
+            }
+            .setNegativeButton("नहीं", null).show()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (activeCategory == "PRIVATE" && !openingPlayer) showCategory("ALL")
+    }
+
     override fun onResume() {
         super.onResume()
+        openingPlayer = false
         if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
             loadVideos()
         }
@@ -495,7 +543,10 @@ class MainActivity : Activity() {
     }
 
     private fun refreshLists() {
-        val catFiltered = allVideos.filter { matchesCategory(it) }
+        val hidden = privateSet()
+        val catFiltered = allVideos.filter {
+            (it.uri.toString() in hidden) == (activeCategory == "PRIVATE") && matchesCategory(it)
+        }
         val searched = if (query.isBlank()) {
             catFiltered
         } else {

@@ -271,6 +271,10 @@ class PlayerActivity : Activity() {
 
     private fun playlist(): List<Vid> {
         val cur = currentVid()
+        val hidden = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+            .getStringSet("private_videos", emptySet()) ?: emptySet()
+        val curHidden = cur.uri.toString() in hidden
+        val library = library.filter { (it.uri.toString() in hidden) == curHidden }
         val ep = parseEp(cur) ?: return library.filter { it.folder == cur.folder }
             .sortedBy { it.name.lowercase(Locale.ROOT) }
         return library.mapNotNull { v -> parseEp(v)?.takeIf { it.key == ep.key }?.let { v to it } }
