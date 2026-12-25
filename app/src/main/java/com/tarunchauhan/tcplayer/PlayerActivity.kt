@@ -108,6 +108,11 @@ class PlayerActivity : Activity() {
                     showHud("SLEEP TIMER: PAUSED")
                 }
             }
+            val q = player
+            if (q != null && q.duration > 0 && ::progressSeekBar.isInitialized && !progressSeekBar.isPressed) {
+                progressSeekBar.progress = (q.currentPosition * 1000L / q.duration).toInt()
+                timeLabel.text = "${formatMs(q.currentPosition)}  /  ${formatMs(q.duration)}"
+            }
             ui.postDelayed(this, 400L)
         }
     }
@@ -223,135 +228,77 @@ class PlayerActivity : Activity() {
     private fun layoutDock() {
         controlDock.removeAllViews()
         controlDock.orientation = LinearLayout.VERTICAL
-        controlDock.setPadding(dp(14), dp(10), dp(14), dp(20))
-        controlDock.background = pillBg("#E6101218", 24, "#B8D6B879")
-        controlDock.elevation = dp(18).toFloat()
+        controlDock.setPadding(dp(12), dp(6), dp(12), dp(16))
+        controlDock.background = pillBg("#E6101218", 20, null)
 
-        fun button(label: String, accent: String = "#F4E5C1", action: () -> Unit): TextView {
-            return TextView(this).apply {
-                text = label
-                textSize = 13f
-                gravity = Gravity.CENTER
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor(accent))
-                setPadding(dp(10), dp(12), dp(10), dp(12))
-                background = pillBg("#282B3038", 16, "#554D4636")
-                setOnClickListener { if (!isTouchLocked) action() }
-            }
-        }
-
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        top.addView(button("✕", "#FFFFFF") { finish() },
-            LinearLayout.LayoutParams(dp(48), dp(42)))
-        val title = TextView(this).apply {
-            text = "MX  TC  PLAYER"
-            textSize = 12f
-            letterSpacing = 0.15f
-            gravity = Gravity.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#D6B879"))
-        }
-        top.addView(title, LinearLayout.LayoutParams(0, dp(42), 1f))
-        top.addView(button("☆", "#D6B879") {
-            val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
-            val key = "bookmark_$uriKey"
-            val saved = !prefs.getBoolean(key, false)
-            prefs.edit().putBoolean(key, saved).apply()
-            itBookmarkUpdate(saved)
-        }, LinearLayout.LayoutParams(dp(48), dp(42)))
-        top.addView(button("⋮", "#FFFFFF") {
-            AlertDialog.Builder(this@PlayerActivity)
-                .setTitle("MX TC PLAYER")
-                .setItems(chips.map { it.text.toString() }.toTypedArray()) { _, index ->
-                    chips.getOrNull(index)?.performClick()
-                }
-                .setNegativeButton("CLOSE", null).show()
-        }, LinearLayout.LayoutParams(dp(48), dp(42)))
-        controlDock.addView(top)
-
-        val transport = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(2))
-        }
-        transport.addView(button("−10 SEC") { seekRelative(-10000L) },
-            LinearLayout.LayoutParams(0, dp(48), 1f))
-        transport.addView(button("Ⅱ  /  ▶", "#D6B879") {
-            player?.let { if (it.isPlaying) it.pause() else it.play() }
-        }, LinearLayout.LayoutParams(0, dp(52), 1.3f))
-        transport.addView(button("+10 SEC") { seekRelative(10000L) },
-            LinearLayout.LayoutParams(0, dp(48), 1f))
-        controlDock.addView(transport)
-
-        val times = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
         timeLabel = TextView(this).apply {
             text = "0:00  /  0:00"
             textSize = 11f
             setTextColor(Color.parseColor("#E8D8B5"))
+            setPadding(dp(14), 0, 0, 0)
         }
-        times.addView(timeLabel, LinearLayout.LayoutParams(0, dp(24), 1f))
-        val remaining = TextView(this).apply {
-            text = "REMAINING"
-            textSize = 9f
-            setTextColor(Color.parseColor("#A9A49A"))
-        }
-        times.addView(remaining)
-        controlDock.addView(times)
+        controlDock.addView(timeLabel)
 
         progressSeekBar = SeekBar(this).apply {
             max = 1000
             progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#D6B879"))
             thumbTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#F4D99A"))
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#665F5A"))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(v: SeekBar?, value: Int, fromUser: Boolean) {
-                    if (fromUser) {
-                        val duration = player?.duration ?: 0L
-                        if (duration > 0) player?.seekTo(duration * value / 1000L)
-                    }
+                    val d = player?.duration ?: 0L
+                    if (fromUser && !isTouchLocked && d > 0) player?.seekTo(d * value / 1000L)
                 }
-                override fun onStartTrackingTouch(v: SeekBar?) {
-                    ui.removeCallbacks(hideControls)
-                }
-                override fun onStopTrackingTouch(v: SeekBar?) {
-                    restartHideTimer()
-                }
+                override fun onStartTrackingTouch(v: SeekBar?) { ui.removeCallbacks(hideControls) }
+                override fun onStopTrackingTouch(v: SeekBar?) { restartHideTimer() }
             })
         }
-        controlDock.addView(progressSeekBar, LinearLayout.LayoutParams(-1, dp(30)))
+        controlDock.addView(progressSeekBar, LinearLayout.LayoutParams(-1, dp(28)))
 
-        val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, 0)
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        fun iconBtn(icon: String, desc: String, action: () -> Unit) {
+            row.addView(TextView(this).apply {
+                text = icon
+                contentDescription = desc
+                textSize = 22f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    if (!isTouchLocked) {
+                        restartHideTimer()
+                        action()
+                    }
+                }
+            }, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
-        val mainButtons = listOf(
-            "AUDIO" to { showAudioSubtitleDialog() },
-            "FIT" to { showAspectOptions() },
-            "SPEED" to { cycleSpeed() },
-            "SOUND" to { openAudioEffectsDialog() },
-            "MORE" to {
-                AlertDialog.Builder(this@PlayerActivity)
-                    .setTitle("PLAYER TOOLS")
-                    .setItems(chips.map { it.text.toString() }.toTypedArray()) { _, i ->
-                        chips.getOrNull(i)?.performClick()
-                    }.setNegativeButton("CLOSE", null).show()
-                Unit
+        iconBtn("🔒", "Lock") { toggleTouchLock(true) }
+        iconBtn("🎧", "Audio") { showAudioSubtitleDialog() }
+        iconBtn("⏯", "Play or pause") { player?.let { if (it.isPlaying) it.pause() else it.play() } }
+        iconBtn("⛶", "Aspect") { showAspectOptions() }
+        iconBtn("⋮", "More") { showMoreMenu() }
+        controlDock.addView(row)
+    }
+
+    private fun showMoreMenu() {
+        val names = chips.map { it.text.toString() } +
+            listOf("⏪ -${seekStepMs / 1000}s", "☆ Bookmark", "✕ Close Player")
+        AlertDialog.Builder(this)
+            .setTitle("More")
+            .setItems(names.toTypedArray()) { _, i ->
+                when (i - chips.size) {
+                    0 -> seekRelative(-seekStepMs)
+                    1 -> {
+                        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+                        val key = "bookmark_$uriKey"
+                        val saved = !prefs.getBoolean(key, false)
+                        prefs.edit().putBoolean(key, saved).apply()
+                        itBookmarkUpdate(saved)
+                    }
+                    2 -> finish()
+                    else -> chips.getOrNull(i)?.performClick()
+                }
             }
-        )
-        mainButtons.forEach { (label, action) ->
-            bottom.addView(button(label, if (label == "FIT") "#D6B879" else "#F0E8D8", action),
-                LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                    setMargins(dp(2), 0, dp(2), 0)
-                })
-        }
-        controlDock.addView(bottom)
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun showAspectOptions() {
