@@ -111,7 +111,9 @@ class PlayerActivity : Activity() {
             val q = player
             if (q != null && q.duration > 0 && ::progressSeekBar.isInitialized && !progressSeekBar.isPressed) {
                 progressSeekBar.progress = (q.currentPosition * 1000L / q.duration).toInt()
-                timeLabel.text = "${formatMs(q.currentPosition)}  /  ${formatMs(q.duration)}"
+                timeLabel.text = formatMs(q.currentPosition)
+                durationLabel.text = formatMs(q.duration)
+                playBtn.setImageResource(if (q.isPlaying) R.drawable.pl_pause else R.drawable.pl_play)
             }
             ui.postDelayed(this, 400L)
         }
@@ -162,7 +164,7 @@ class PlayerActivity : Activity() {
         root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#08080B")) }
         playerView = PlayerView(this).apply {
             setShowSubtitleButton(false)
-            useController = true
+            useController = false
         }
         root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
 
@@ -210,39 +212,190 @@ class PlayerActivity : Activity() {
         chips.add(makeChip("⏱ Sleep", "#82B1FF") { openSleepDialog() })
         chips.add(makeChip("⏩ +${seekStepMs / 1000}s", "#FFAB40") { seekRelative(seekStepMs) })
         layoutDock()
-        root.addView(controlDock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        root.addView(controlDock, FrameLayout.LayoutParams(-1, -1))
 
         setContentView(root)
-        playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { vis ->
-            if (!isTouchLocked) controlDock.visibility = vis
-            if (vis == View.VISIBLE) restartHideTimer()
-        })
-
-        playerView.controllerShowTimeoutMs = 3000
+        
         initPlayer()
         setupGestures()
         restartHideTimer()
         ui.postDelayed(tickerRunnable, 400L)
     }
 
+    private data class Vid(val uri: Uri, val name: String, val folder: String)
+    private data class Ep(val show: String, val key: String, val season: Int, val ep: Int)
+    private lateinit var playBtn: android.widget.ImageView
+    private lateinit var durationLabel: TextView
+
+    private val epPatterns = listOf(
+        Regex("""(?i)^(.*?)(?<![a-z])s(\d{1,2})[ ._-]*e(\d{1,3})"""),
+        Regex("""(?i)^(.*?)(?<!\d)(\d{1,2})x(\d{2})(?!\d)"""),
+        Regex("""(?i)^(.*?)(?:season[ ._-]*(\d{1,2})[ ._-]*)?(?<![a-z])(?:episode|ep|e)[ ._-]*(\d{1,3})(?!\d)""")
+    )
+
+    private val library: List<Vid> by lazy {
+        val out = ArrayList<Vid>()
+        try {
+            val base = android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            val cols = arrayOf("_id", "_display_name", "bucket_display_name")
+            contentResolver.query(base, cols, null, null, null)?.use { c ->
+                while (c.moveToNext()) out.add(Vid(android.content.ContentUris.withAppendedId(base, c.getLong(0)),
+                    c.getString(1) ?: "", c.getString(2) ?: ""))
+            }
+        } catch (_: Exception) {
+        }
+        out
+    }
+
+    private fun currentVid(): Vid {
+        library.firstOrNull { it.uri == videoUri }?.let { return it }
+        var name = videoUri?.lastPathSegment ?: "Video"
+        try {
+            contentResolver.query(videoUri!!, arrayOf("_display_name"), null, null, null)?.use {
+                if (it.moveToFirst()) name = it.getString(0) ?: name
+            }
+        } catch (_: Exception) {
+        }
+        return library.firstOrNull { it.name == name } ?: Vid(videoUri!!, name, "")
+    }
+
+    private fun parseEp(v: Vid): Ep? {
+        for (r in epPatterns) {
+            val m = r.find(v.name) ?: continue
+            val show = m.groupValues[1].replace(Regex("[._]+"), " ").trim(' ', '-', '[', '(')
+            val key = show.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifEmpty { "folder:" + v.folder }
+            return Ep(show.ifEmpty { v.folder }, key, m.groupValues[2].toIntOrNull() ?: 1, m.groupValues[3].toInt())
+        }
+        return null
+    }
+
+    private fun playlist(): List<Vid> {
+        val cur = currentVid()
+        val ep = parseEp(cur) ?: return library.filter { it.folder == cur.folder }
+            .sortedBy { it.name.lowercase(Locale.ROOT) }
+        return library.mapNotNull { v -> parseEp(v)?.takeIf { it.key == ep.key }?.let { v to it } }
+            .sortedWith(compareBy({ it.second.season }, { it.second.ep }))
+            .map { it.first }
+    }
+
+    private fun playUri(u: Uri) {
+        releasePlayer()
+        videoUri = u
+        uriKey = u.toString()
+        subtitleUri = null
+        initPlayer()
+        layoutDock()
+    }
+
+    private fun playStep(step: Int) {
+        val list = playlist()
+        val cur = currentVid().uri
+        val i = list.indexOfFirst { it.uri == cur }
+        val next = if (i < 0) null else list.getOrNull(i + step)
+        if (next == null) showHud("NO MORE VIDEOS") else playUri(next.uri)
+    }
+
+    private fun showSeries() {
+        val cur = currentVid()
+        if (parseEp(cur) == null) {
+            showHud("NOT A SERIES")
+            return
+        }
+        val list = playlist()
+        val names = list.map { v ->
+            val e = parseEp(v)!!
+            "Season ${e.season} • Episode ${e.ep}\n${v.name}"
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Series")
+            .setSingleChoiceItems(names, list.indexOfFirst { it.uri == cur.uri }) { d, i ->
+                d.dismiss()
+                if (list[i].uri != cur.uri) playUri(list[i].uri)
+            }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun showQuality() {
+        val p = player ?: return
+        val items = ArrayList<Pair<String, androidx.media3.common.TrackSelectionOverride>>()
+        p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.forEach { g ->
+            for (i in 0 until g.length) if (g.isTrackSupported(i)) {
+                val f = g.getTrackFormat(i)
+                items.add("${f.width} × ${f.height}" to androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, i))
+            }
+        }
+        if (items.size <= 1) {
+            val size = p.videoSize
+            AlertDialog.Builder(this).setTitle("Quality")
+                .setMessage("Original: ${size.width} × ${size.height}\nIs file me ek hi quality hai.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val names = (listOf("Auto") + items.map { it.first }).toTypedArray()
+        AlertDialog.Builder(this).setTitle("Quality").setItems(names) { _, i ->
+            val b = p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            if (i > 0) b.setOverrideForType(items[i - 1].second)
+            p.trackSelectionParameters = b.build()
+        }.show()
+    }
+
+    private fun icon(res: Int, desc: String, pad: Int, action: () -> Unit) =
+        android.widget.ImageView(this).apply {
+            setImageResource(res)
+            contentDescription = desc
+            setPadding(dp(pad), dp(pad), dp(pad), dp(pad))
+            setOnClickListener {
+                if (!isTouchLocked) {
+                    restartHideTimer()
+                    action()
+                }
+            }
+        }
+
+    private fun label(value: String, size: Float) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(Color.WHITE)
+    }
+
     private fun layoutDock() {
         controlDock.removeAllViews()
         controlDock.orientation = LinearLayout.VERTICAL
-        controlDock.setPadding(dp(12), dp(6), dp(12), dp(16))
-        controlDock.background = pillBg("#E6101218", 20, null)
+        val wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val side = dp(if (wide) 36 else 8)
+        controlDock.setPadding(side, dp(if (wide) 12 else 40), side, dp(if (wide) 12 else 28))
+        controlDock.setBackgroundColor(Color.parseColor("#66000000"))
 
-        timeLabel = TextView(this).apply {
-            text = "0:00  /  0:00"
-            textSize = 11f
-            setTextColor(Color.parseColor("#E8D8B5"))
-            setPadding(dp(14), 0, 0, 0)
+        val cur = currentVid()
+        val ep = parseEp(cur)
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(icon(R.drawable.pl_back, "Back", 10) { finish() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        names.addView(label(ep?.show ?: cur.name.substringBeforeLast('.'), 15f).apply { setSingleLine() })
+        if (ep != null) names.addView(label("Episode ${ep.ep}  Season ${ep.season}", 12f).apply { alpha = 0.7f })
+        top.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(icon(R.drawable.pl_pip, "PiP", 12) { enterPiP() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        controlDock.addView(top)
+
+        controlDock.addView(android.widget.Space(this), LinearLayout.LayoutParams(1, 0, 1f))
+        val mid = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        fun midLp() = LinearLayout.LayoutParams(dp(76), dp(76)).apply { setMargins(dp(14), 0, dp(14), 0) }
+        mid.addView(icon(R.drawable.pl_prev, "Previous", 14) { playStep(-1) }, midLp())
+        playBtn = icon(R.drawable.pl_pause, "Play or pause", 10) {
+            player?.let { if (it.isPlaying) it.pause() else it.play() }
         }
-        controlDock.addView(timeLabel)
+        mid.addView(playBtn, midLp())
+        mid.addView(icon(R.drawable.pl_next, "Next", 14) { playStep(1) }, midLp())
+        controlDock.addView(mid)
+        controlDock.addView(android.widget.Space(this), LinearLayout.LayoutParams(1, 0, 1f))
 
+        val seekRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        timeLabel = label("0:00", 12f)
+        durationLabel = label("0:00", 12f)
         progressSeekBar = SeekBar(this).apply {
             max = 1000
-            progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#D6B879"))
-            thumbTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#F4D99A"))
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#E5094C"))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#E5094C"))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(v: SeekBar?, value: Int, fromUser: Boolean) {
                     val d = player?.duration ?: 0L
@@ -252,35 +405,42 @@ class PlayerActivity : Activity() {
                 override fun onStopTrackingTouch(v: SeekBar?) { restartHideTimer() }
             })
         }
-        controlDock.addView(progressSeekBar, LinearLayout.LayoutParams(-1, dp(28)))
+        seekRow.addView(timeLabel)
+        seekRow.addView(progressSeekBar, LinearLayout.LayoutParams(0, dp(36), 1f))
+        seekRow.addView(durationLabel)
+        seekRow.addView(icon(R.drawable.pl_full, "Rotate", 10) { toggleOrientation() },
+            LinearLayout.LayoutParams(dp(44), dp(44)))
+        controlDock.addView(seekRow)
 
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        fun iconBtn(icon: String, desc: String, action: () -> Unit) {
-            row.addView(TextView(this).apply {
-                text = icon
-                contentDescription = desc
-                textSize = 22f
+        fun action(res: Int, title: String, run: () -> Unit) {
+            val d = getDrawable(res)!!
+            d.setBounds(0, 0, dp(20), dp(20))
+            row.addView(label(title, if (wide) 13f else 10.5f).apply {
                 gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
+                maxLines = 2
+                compoundDrawablePadding = dp(4)
+                if (wide) setCompoundDrawables(d, null, null, null) else setCompoundDrawables(null, d, null, null)
+                setPadding(dp(if (wide) 10 else 2), dp(8), dp(if (wide) 10 else 2), dp(8))
                 setOnClickListener {
                     if (!isTouchLocked) {
                         restartHideTimer()
-                        action()
+                        run()
                     }
                 }
-            }, LinearLayout.LayoutParams(0, dp(48), 1f))
+            }, if (wide) LinearLayout.LayoutParams(-2, -2) else LinearLayout.LayoutParams(0, -2, 1f))
         }
-        iconBtn("🔒", "Lock") { toggleTouchLock(true) }
-        iconBtn("🎧", "Audio") { showAudioSubtitleDialog() }
-        iconBtn("⏯", "Play or pause") { player?.let { if (it.isPlaying) it.pause() else it.play() } }
-        iconBtn("⛶", "Aspect") { showAspectOptions() }
-        iconBtn("⋮", "More") { showMoreMenu() }
+        action(R.drawable.pl_lock, "Lock") { toggleTouchLock(true) }
+        action(R.drawable.pl_more, "More") { showMoreMenu() }
+        action(R.drawable.pl_series, "Series") { showSeries() }
+        action(R.drawable.pl_quality, "Quality") { showQuality() }
+        action(R.drawable.pl_subs, "Audio & Subtitles") { showAudioSubtitleDialog() }
         controlDock.addView(row)
     }
 
     private fun showMoreMenu() {
         val names = chips.map { it.text.toString() } +
-            listOf("⏪ -${seekStepMs / 1000}s", "☆ Bookmark", "✕ Close Player")
+            listOf("⏪ -${seekStepMs / 1000}s", "☆ Bookmark", "▭ Aspect Ratio")
         AlertDialog.Builder(this)
             .setTitle("More")
             .setItems(names.toTypedArray()) { _, i ->
@@ -293,7 +453,7 @@ class PlayerActivity : Activity() {
                         prefs.edit().putBoolean(key, saved).apply()
                         itBookmarkUpdate(saved)
                     }
-                    2 -> finish()
+                    2 -> showAspectOptions()
                     else -> chips.getOrNull(i)?.performClick()
                 }
             }
@@ -505,17 +665,17 @@ class PlayerActivity : Activity() {
 
     private fun toggleTouchLock(lock: Boolean) {
         isTouchLocked = lock
-        if (lock) {
-            playerView.useController = false
-            controlDock.visibility = View.GONE
-            unlockPill.visibility = View.VISIBLE
-            showHud("TOUCH LOCKED")
-        } else {
-            playerView.useController = true
-            playerView.showController()
+        controlDock.visibility = if (lock) View.GONE else View.VISIBLE
+        unlockPill.visibility = if (lock) View.VISIBLE else View.GONE
+        showHud(if (lock) "TOUCH LOCKED" else "TOUCH UNLOCKED")
+        if (!lock) restartHideTimer()
+    }
+
+    private fun toggleControls() {
+        if (controlDock.visibility == View.VISIBLE) controlDock.visibility = View.GONE
+        else {
             controlDock.visibility = View.VISIBLE
-            unlockPill.visibility = View.GONE
-            showHud("TOUCH UNLOCKED")
+            restartHideTimer()
         }
     }
 
@@ -607,7 +767,7 @@ class PlayerActivity : Activity() {
             unlockPill.visibility = View.GONE
             hudBadge?.visibility = View.GONE
         } else if (!isTouchLocked) {
-            playerView.useController = true
+            playerView.useController = false
             controlDock.visibility = View.VISIBLE
         }
     }
@@ -719,7 +879,7 @@ class PlayerActivity : Activity() {
             }
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 if (isTouchLocked) { unlockPill.visibility = View.VISIBLE; return true }
-                playerView.performClick()
+                toggleControls()
                 return true
             }
             override fun onDoubleTap(e: MotionEvent): Boolean {
