@@ -543,6 +543,17 @@ class PlayerActivity : Activity() {
         exo.setPlaybackSpeed(speeds[speedIndex])
         exo.setMediaItem(buildMediaItem(videoUri!!, subtitleUri))
         applySubtitleStyle()
+        exo.addListener(object : androidx.media3.common.Player.Listener {
+            private var muted = false
+            private var oldVolume = 1f
+            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                val on = getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("mute_bad_words", false)
+                val bad = on && cueGroup.cues.any { hasBadWord(it.text?.toString() ?: "") }
+                if (bad == muted) return
+                muted = bad
+                if (bad) { oldVolume = exo.volume; exo.volume = 0f } else exo.volume = oldVolume
+            }
+        })
 
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val savedPos = prefs.getLong("pos_$uriKey", 0L)
@@ -553,6 +564,15 @@ class PlayerActivity : Activity() {
         exo.prepare()
         exo.playWhenReady = true
     }
+
+    private val badWords = setOf(
+        "fuck", "fucking", "fucker", "motherfucker", "shit", "bitch", "bastard", "asshole",
+        "chutiya", "chutiye", "madarchod", "behenchod", "bhenchod", "bhosdike", "gandu", "harami",
+        "चूतिया", "चूतिये", "मादरचोद", "बहनचोद", "भोसड़ीके", "गांडू", "हरामी"
+    )
+
+    private fun hasBadWord(text: String) =
+        text.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{M}]+")).any { it in badWords }
 
     private fun buildMediaItem(vUri: Uri, subUri: Uri?): MediaItem {
         val builder = MediaItem.Builder().setUri(vUri)
