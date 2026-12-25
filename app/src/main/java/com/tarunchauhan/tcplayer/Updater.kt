@@ -43,11 +43,6 @@ private fun readableMB(bytes: Long): String =
 fun checkUpdate(activity: Activity) {
     if (activity.isFinishing || activity.isDestroyed) return
 
-    if (BuildConfig.DEBUG) {
-        Toast.makeText(activity, "Test build: updates are disabled", Toast.LENGTH_SHORT).show()
-        return
-    }
-
     thread {
         var connection: HttpURLConnection? = null
         try {

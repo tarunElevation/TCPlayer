@@ -127,12 +127,12 @@ class MainActivity : Activity() {
     private fun buildFolderRow(folder: FolderGroup): View {
         val thumb = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = squircle("#221C35", 12)
+            background = squircle("#EFF3F9", 12)
             clipToOutline = true
         }
         loadThumb(thumb, folder.sampleUri)
 
-        val badge = makeText(18f, "#E8C47A", bold = true).apply {
+        val badge = makeText(18f, "#2563EB", bold = true).apply {
             text = "▦"
             gravity = Gravity.CENTER
             background = squircle("#1F1D27", 10)
@@ -152,7 +152,7 @@ class MainActivity : Activity() {
                 text = folder.name
                 maxLines = 1
             })
-            addView(makeText(12.5f, "#AAA4B4").apply {
+            addView(makeText(12.5f, "#64748B").apply {
                 text = "${folder.items.size} videos"
                 setPadding(0, dp(3), 0, 0)
             })
@@ -166,7 +166,7 @@ class MainActivity : Activity() {
         return LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = squircle("#15141B", 18, "#2A2733")
+            background = squircle("#FFFFFF", 18, "#E8EDF5")
             addView(thumbBox)
             addView(infoCol, LinearLayout.LayoutParams(0, -2, 1f))
             addView(arrow)
@@ -176,7 +176,7 @@ class MainActivity : Activity() {
     private fun buildVideoRow(video: VideoItem): View {
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = squircle("#221C35", 12)
+            background = squircle("#EFF3F9", 12)
             clipToOutline = true
         }
         loadThumb(image, video.uri)
@@ -188,7 +188,7 @@ class MainActivity : Activity() {
                 text = video.name
                 maxLines = 2
             })
-            addView(makeText(12f, "#AAA4B4").apply {
+            addView(makeText(12f, "#64748B").apply {
                 text = "${video.folderName}  •  ${video.info}"
                 maxLines = 1
                 setPadding(0, dp(3), 0, 0)
@@ -198,7 +198,7 @@ class MainActivity : Activity() {
         return LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = squircle("#15141B", 18, "#2A2733")
+            background = squircle("#FFFFFF", 18, "#E8EDF5")
             addView(image, dp(112), dp(68))
             addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         }
@@ -210,7 +210,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            setBackgroundColor(Color.parseColor("#08080B"))
+            setBackgroundColor(Color.parseColor("#F4F6FA"))
         }
 
         // Top Bar with Title + Separate Settings Squircle Icon
@@ -219,13 +219,13 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(10))
         }
-        val titleTv = makeText(23f, "#E8C47A", bold = true).apply {
+        val titleTv = makeText(23f, "#2563EB", bold = true).apply {
             text = "MXTc Player"
         }
         val settingsBtn = makeText(18f, "#FFFFFF", bold = true).apply {
             text = "⚙"
             gravity = Gravity.CENTER
-            background = squircle("#15141B", 14, "#2A2733")
+            background = squircle("#FFFFFF", 14, "#E8EDF5")
             setOnClickListener { openSettingsDialog() }
         }
         topBar.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
@@ -236,8 +236,8 @@ class MainActivity : Activity() {
             hint = "⌕  Search videos, folders..."
             setSingleLine()
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#849397"))
-            background = squircle("#15141B", 14, "#2A2733")
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            background = squircle("#FFFFFF", 14, "#E8EDF5")
             setPadding(dp(16), dp(11), dp(16), dp(11))
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable) {
@@ -264,7 +264,7 @@ class MainActivity : Activity() {
             "DOWNLOADS" to "Downloads & Movies"
         )
         categories.forEach { (key, labelStr) ->
-            val pill = makeText(12.5f, "#CFCBE6", bold = true).apply {
+            val pill = makeText(12.5f, "#334155", bold = true).apply {
                 text = labelStr
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 setOnClickListener {
@@ -288,7 +288,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(8), dp(14), dp(4))
         }
-        folderBadgeTv = makeText(13f, "#AAA4B4", bold = true).apply {
+        folderBadgeTv = makeText(13f, "#64748B", bold = true).apply {
             text = "Folders"
             setOnClickListener {
                 if (activeFolder != null) {
@@ -297,9 +297,9 @@ class MainActivity : Activity() {
                 }
             }
         }
-        modeToggleBtn = makeText(12f, "#E8C47A", bold = true).apply {
+        modeToggleBtn = makeText(12f, "#2563EB", bold = true).apply {
             text = "▦  Folders"
-            background = squircle("#15141B", 12, "#2A2733")
+            background = squircle("#FFFFFF", 12, "#E8EDF5")
             setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
                 activeFolder = null
@@ -364,8 +364,8 @@ class MainActivity : Activity() {
     private fun updateCategoryStyles() {
         categoryButtons.forEach { (key, btn) ->
             val selected = key == activeCategory
-            btn.background = if (selected) squircle("#E8C47A", 14) else squircle("#15141B", 14, "#2A2733")
-            btn.setTextColor(Color.parseColor(if (selected) "#08080B" else "#CFCBE6"))
+            btn.background = if (selected) squircle("#2563EB", 14) else squircle("#FFFFFF", 14, "#E8EDF5")
+            btn.setTextColor(Color.parseColor(if (selected) "#F4F6FA" else "#334155"))
         }
     }
 

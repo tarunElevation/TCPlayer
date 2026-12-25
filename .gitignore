@@ -1,0 +1,13 @@
+
+.gradle/
+.kotlin/
+build/
+app/build/
+*.jks
+key.txt
+*.backup*
+*.before_*
+*_Report.txt
+*_Status.txt
+module-sources.jar
+module.pom

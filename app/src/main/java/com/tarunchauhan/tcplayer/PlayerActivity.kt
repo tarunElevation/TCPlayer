@@ -58,6 +58,9 @@ class PlayerActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var controlDock: LinearLayout
     private val chips = mutableListOf<TextView>()
+    private lateinit var progressSeekBar: SeekBar
+    private lateinit var timeLabel: TextView
+    private var updatingProgress = false
     private val hideControls = Runnable {
         if (::controlDock.isInitialized) {
             playerView.hideController()
@@ -202,7 +205,7 @@ class PlayerActivity : Activity() {
         chips.add(makeChip("⏱ Sleep", "#82B1FF") { openSleepDialog() })
         chips.add(makeChip("⏩ +${seekStepMs / 1000}s", "#FFAB40") { seekRelative(seekStepMs) })
         layoutDock()
-        root.addView(controlDock, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        root.addView(controlDock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         setContentView(root)
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { vis ->
@@ -219,49 +222,181 @@ class PlayerActivity : Activity() {
 
     private fun layoutDock() {
         controlDock.removeAllViews()
-        controlDock.orientation = LinearLayout.HORIZONTAL
-        controlDock.setPadding(dp(12), dp(30), dp(12), dp(8))
+        controlDock.orientation = LinearLayout.VERTICAL
+        controlDock.setPadding(dp(14), dp(10), dp(14), dp(20))
+        controlDock.background = pillBg("#E6101218", 24, "#B8D6B879")
+        controlDock.elevation = dp(18).toFloat()
 
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = pillBg("#E6101018", 22, "#4A4054")
-            elevation = dp(12).toFloat()
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-        }
-
-        val lockButton = chips.firstOrNull() ?: return
-        (lockButton.parent as? LinearLayout)?.removeView(lockButton)
-        lockButton.text = "🔒  LOCK"
-        lockButton.textSize = 12f
-        topBar.addView(lockButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-            setMargins(dp(3), 0, dp(6), 0)
-        })
-
-        val moreButton = TextView(this).apply {
-            text = "⋮  MORE OPTIONS"
-            textSize = 12f
-            maxLines = 1
-            gravity = Gravity.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#101014"))
-            background = pillBg("#E8C47A", 16, null)
-            setPadding(dp(16), 0, dp(16), 0)
-            elevation = dp(4).toFloat()
-            setOnClickListener {
-                if (isTouchLocked) return@setOnClickListener
-                val options = chips.drop(1)
-                AlertDialog.Builder(this@PlayerActivity)
-                    .setTitle("MORE OPTIONS")
-                    .setItems(options.map { it.text.toString() }.toTypedArray()) { _, index ->
-                        options.getOrNull(index)?.performClick()
-                    }
-                    .setNegativeButton("CLOSE", null)
-                    .show()
+        fun button(label: String, accent: String = "#F4E5C1", action: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor(accent))
+                setPadding(dp(10), dp(12), dp(10), dp(12))
+                background = pillBg("#282B3038", 16, "#554D4636")
+                setOnClickListener { if (!isTouchLocked) action() }
             }
         }
-        topBar.addView(moreButton, LinearLayout.LayoutParams(-2, dp(44)))
-        controlDock.addView(topBar, LinearLayout.LayoutParams(-1, -2))
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(button("✕", "#FFFFFF") { finish() },
+            LinearLayout.LayoutParams(dp(48), dp(42)))
+        val title = TextView(this).apply {
+            text = "MX  TC  PLAYER"
+            textSize = 12f
+            letterSpacing = 0.15f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#D6B879"))
+        }
+        top.addView(title, LinearLayout.LayoutParams(0, dp(42), 1f))
+        top.addView(button("☆", "#D6B879") {
+            val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+            val key = "bookmark_$uriKey"
+            val saved = !prefs.getBoolean(key, false)
+            prefs.edit().putBoolean(key, saved).apply()
+            itBookmarkUpdate(saved)
+        }, LinearLayout.LayoutParams(dp(48), dp(42)))
+        top.addView(button("⋮", "#FFFFFF") {
+            AlertDialog.Builder(this@PlayerActivity)
+                .setTitle("MX TC PLAYER")
+                .setItems(chips.map { it.text.toString() }.toTypedArray()) { _, index ->
+                    chips.getOrNull(index)?.performClick()
+                }
+                .setNegativeButton("CLOSE", null).show()
+        }, LinearLayout.LayoutParams(dp(48), dp(42)))
+        controlDock.addView(top)
+
+        val transport = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(2))
+        }
+        transport.addView(button("−10 SEC") { seekRelative(-10000L) },
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        transport.addView(button("Ⅱ  /  ▶", "#D6B879") {
+            player?.let { if (it.isPlaying) it.pause() else it.play() }
+        }, LinearLayout.LayoutParams(0, dp(52), 1.3f))
+        transport.addView(button("+10 SEC") { seekRelative(10000L) },
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        controlDock.addView(transport)
+
+        val times = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        timeLabel = TextView(this).apply {
+            text = "0:00  /  0:00"
+            textSize = 11f
+            setTextColor(Color.parseColor("#E8D8B5"))
+        }
+        times.addView(timeLabel, LinearLayout.LayoutParams(0, dp(24), 1f))
+        val remaining = TextView(this).apply {
+            text = "REMAINING"
+            textSize = 9f
+            setTextColor(Color.parseColor("#A9A49A"))
+        }
+        times.addView(remaining)
+        controlDock.addView(times)
+
+        progressSeekBar = SeekBar(this).apply {
+            max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#D6B879"))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#F4D99A"))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#665F5A"))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(v: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        val duration = player?.duration ?: 0L
+                        if (duration > 0) player?.seekTo(duration * value / 1000L)
+                    }
+                }
+                override fun onStartTrackingTouch(v: SeekBar?) {
+                    ui.removeCallbacks(hideControls)
+                }
+                override fun onStopTrackingTouch(v: SeekBar?) {
+                    restartHideTimer()
+                }
+            })
+        }
+        controlDock.addView(progressSeekBar, LinearLayout.LayoutParams(-1, dp(30)))
+
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
+        }
+        val mainButtons = listOf(
+            "AUDIO" to { showAudioSubtitleDialog() },
+            "FIT" to { showAspectOptions() },
+            "SPEED" to { cycleSpeed() },
+            "SOUND" to { openAudioEffectsDialog() },
+            "MORE" to {
+                AlertDialog.Builder(this@PlayerActivity)
+                    .setTitle("PLAYER TOOLS")
+                    .setItems(chips.map { it.text.toString() }.toTypedArray()) { _, i ->
+                        chips.getOrNull(i)?.performClick()
+                    }.setNegativeButton("CLOSE", null).show()
+                Unit
+            }
+        )
+        mainButtons.forEach { (label, action) ->
+            bottom.addView(button(label, if (label == "FIT") "#D6B879" else "#F0E8D8", action),
+                LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                    setMargins(dp(2), 0, dp(2), 0)
+                })
+        }
+        controlDock.addView(bottom)
+    }
+
+    private fun showAspectOptions() {
+        val options = arrayOf("Auto / Original", "Fit", "Crop", "16:9", "21:9", "4:3")
+        AlertDialog.Builder(this)
+            .setTitle("VIDEO ASPECT RATIO")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0, 1 -> {
+                        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        playerView.videoSurfaceView?.scaleX = 1f
+                        playerView.videoSurfaceView?.scaleY = 1f
+                        zoomScale = 1f
+                        showHud("AUTO FIT — ORIGINAL RATIO")
+                    }
+                    2 -> {
+                        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        showHud("CROP — FILL SCREEN")
+                    }
+                    3, 4, 5 -> {
+                        val ratio = when (which) {
+                            3 -> 16f / 9f
+                            4 -> 21f / 9f
+                            else -> 4f / 3f
+                        }
+                        val video = player?.videoSize
+                        if (video == null || video.width <= 0 || video.height <= 0) {
+                            showHud("VIDEO SIZE NOT READY")
+                        } else {
+                            val source = video.width.toFloat() / video.height
+                            val sx = if (source > ratio) ratio / source else 1f
+                            val sy = if (source < ratio) source / ratio else 1f
+                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            playerView.videoSurfaceView?.scaleX = sx
+                            playerView.videoSurfaceView?.scaleY = sy
+                            zoomScale = 1f
+                            showHud("ASPECT ${options[which]}")
+                        }
+                    }
+                }
+            }.setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun itBookmarkUpdate(saved: Boolean) {
+        showHud(if (saved) "BOOKMARK SAVED" else "BOOKMARK REMOVED")
     }
 
     private fun restartHideTimer() {
