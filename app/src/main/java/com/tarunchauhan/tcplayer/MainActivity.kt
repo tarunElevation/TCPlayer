@@ -127,9 +127,9 @@ class MainActivity : Activity() {
 
     private var dark = false
     private var layoutMode = 0
-    private val cBg get() = if (dark) "#0F1117" else "#F4F6FA"
-    private val cCard get() = if (dark) "#1A1D26" else "#FFFFFF"
-    private val cLine get() = if (dark) "#2A2E3A" else "#E8EDF5"
+    private val cBg get() = if (dark) "#000000" else "#F2F2F5"
+    private val cCard get() = if (dark) "#17171A" else "#FCFCFF"
+    private val cLine get() = if (dark) "#2C2C30" else "#E4E4EA"
     private val cText get() = if (dark) "#F8FAFC" else "#0F172A"
 
     private fun columns() = if (layoutMode == 1) maxOf(2, resources.configuration.screenWidthDp / 180) else 1
@@ -141,7 +141,7 @@ class MainActivity : Activity() {
     private fun card(uri: Uri, title: String, sub: String): View {
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = squircle(cLine, 12)
+            background = squircle(cLine, 18)
             clipToOutline = true
         }
         loadThumb(image, uri)
@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         }
         return LinearLayout(this).apply {
             setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = squircle(cCard, 18, cLine)
+            background = squircle(cCard, 24)
             if (layoutMode == 0) {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(image, LinearLayout.LayoutParams(dp(112), dp(68)))
@@ -214,20 +214,20 @@ class MainActivity : Activity() {
                     typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
                     setSingleLine()
                 })
-                addView(makeText(10f, "#2563EB", bold = true).apply { text = "M.X. T.C.P." })
+                addView(makeText(10f, "#0381FE", bold = true).apply { text = "M.X. T.C.P." })
             })
         }
         val settingsBtn = makeText(18f, cText, bold = true).apply {
             text = "⚙"
             gravity = Gravity.CENTER
-            background = squircle(cCard, 14, cLine)
+            background = squircle(cCard, 24)
             setOnClickListener { openSettingsDialog() }
         }
         topBar.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
         val shareBtn = makeText(13f, "#FFFFFF", bold = true).apply {
             text = "Share"
             gravity = Gravity.CENTER
-            background = squircle("#2563EB", 14)
+            background = squircle("#0381FE", 14)
             setPadding(dp(14), 0, dp(14), 0)
             setOnClickListener { openShareDialog() }
         }
@@ -235,7 +235,7 @@ class MainActivity : Activity() {
         val layoutBtn = makeText(18f, cText, bold = true).apply {
             text = "▦"
             gravity = Gravity.CENTER
-            background = squircle(cCard, 14, cLine)
+            background = squircle(cCard, 24)
             setOnClickListener {
                 ui.edit().putInt("layout_mode", (layoutMode + 1) % 3).apply()
                 recreate()
@@ -250,7 +250,7 @@ class MainActivity : Activity() {
             setSingleLine()
             setTextColor(Color.parseColor(cText))
             setHintTextColor(Color.parseColor("#94A3B8"))
-            background = squircle(cCard, 14, cLine)
+            background = squircle(cCard, 24)
             setPadding(dp(16), dp(11), dp(16), dp(11))
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable) {
@@ -298,9 +298,10 @@ class MainActivity : Activity() {
         val subBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(4))
+            setPadding(dp(22), dp(18), dp(16), dp(6))
         }
-        folderBadgeTv = makeText(13f, "#64748B", bold = true).apply {
+        folderBadgeTv = makeText(24f, cText).apply {
+            typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
             text = "Folders"
             setOnClickListener {
                 if (activeFolder != null) {
@@ -309,9 +310,9 @@ class MainActivity : Activity() {
                 }
             }
         }
-        modeToggleBtn = makeText(12f, "#2563EB", bold = true).apply {
+        modeToggleBtn = makeText(12f, "#0381FE", bold = true).apply {
             text = "▦  Folders"
-            background = squircle(cCard, 12, cLine)
+            background = squircle(cCard, 24)
             setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
                 activeFolder = null
@@ -387,7 +388,7 @@ class MainActivity : Activity() {
     private fun updateCategoryStyles() {
         categoryButtons.forEach { (key, btn) ->
             val selected = key == activeCategory
-            btn.background = if (selected) squircle("#2563EB", 14) else squircle(cCard, 14, cLine)
+            btn.background = if (selected) squircle("#0381FE", 14) else squircle(cCard, 24)
             btn.setTextColor(Color.parseColor(if (selected) "#FFFFFF" else cText))
         }
     }
@@ -587,7 +588,7 @@ class MainActivity : Activity() {
         }
 
         folderBadgeTv.text = when {
-            activeFolder != null -> "← Back  |  Folder: $activeFolder (${videoRows.size})"
+            activeFolder != null -> "← $activeFolder (${videoRows.size})"
             showingFolders() -> "Folders (${folderRows.size})"
             else -> "Videos (${videoRows.size})"
         }
