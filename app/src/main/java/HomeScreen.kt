@@ -131,7 +131,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     val body = column().apply { setPadding(dp(16), dp(12), dp(16), dp(16)) }
     body.addView(LinearLayout(activity).apply {
         gravity = Gravity.CENTER_VERTICAL
-        addView(label("▶  MX TC P.", 24f), LinearLayout.LayoutParams(0, -2, 1f))
+        addView(LogoTitle(activity), LinearLayout.LayoutParams(0, dp(64), 1f))
         addView(label("⤴", 26f).apply {
             setPadding(dp(12), 0, dp(4), 0)
             setOnClickListener { action("SHARE") }
