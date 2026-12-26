@@ -189,7 +189,9 @@ private fun saveClip(activity: Activity, uri: Uri, startMs: Long) {
         override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
             wait?.dismiss()
             temp.delete()
-            toast(activity, "इस वीडियो की clip नहीं बन पाई")
+            AlertDialog.Builder(activity).setTitle("Clip Error")
+                .setMessage("${exportException.errorCodeName}\n${exportException.cause?.message}")
+                .setPositiveButton("OK", null).show()
         }
     }).build()
     wait = AlertDialog.Builder(activity).setTitle("Clip बन रही है…").setCancelable(false)
