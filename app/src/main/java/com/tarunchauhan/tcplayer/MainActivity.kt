@@ -340,7 +340,7 @@ class MainActivity : Activity() {
             horizontalSpacing = dp(10)
             verticalSpacing = dp(10)
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
-            setPadding(dp(12), dp(8), dp(12), dp(14))
+            setPadding(dp(12), dp(8), dp(12), dp(84))
             clipToPadding = false
             adapter = listAdapter
             setOnItemClickListener { _, _, position, _ ->
@@ -359,7 +359,6 @@ class MainActivity : Activity() {
             if (showingFolders()) false else { togglePrivate(videoRows[position]); true }
         }
 
-        root.addView(topBar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(10), dp(12), 0) })
         search.visibility = View.GONE
         catScroll.visibility = View.GONE
         val tools = LinearLayout(this).apply {
@@ -367,12 +366,10 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(8), dp(12), dp(6))
         }
         fun tool(symbol: String, action: () -> Unit) {
-            tools.addView(makeText(18f, cText, bold = true).apply {
-                text = symbol
-                gravity = Gravity.CENTER
+            tools.addView(ToolIcon(this@MainActivity, symbol, Color.parseColor(cText)).apply {
                 background = squircle(cCard, 14, cLine)
                 setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(8) })
+            }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(8) })
         }
         tool("⌕") {
             val show = search.visibility != View.VISIBLE
@@ -388,7 +385,18 @@ class MainActivity : Activity() {
             recreate()
         }
         tool("⚙") { openSettingsDialog() }
-        root.addView(tools)
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(12), dp(12), dp(4))
+        }
+        subBar.removeView(folderBadgeTv)
+        subBar.setPadding(dp(16), dp(4), dp(16), dp(4))
+        tools.setPadding(0, 0, 0, 0)
+        folderBadgeTv.setSingleLine()
+        folderBadgeTv.ellipsize = android.text.TextUtils.TruncateAt.END
+        header.addView(folderBadgeTv, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(tools)
+        root.addView(header)
         root.addView(search, LinearLayout.LayoutParams(-1, -2).apply {
             setMargins(dp(12), 0, dp(12), 0)
         })
@@ -475,53 +483,7 @@ class MainActivity : Activity() {
     }
 
     private fun openSettingsDialog(pick: String = "") {
-        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
-        val seek = prefs.getLong("seek_step", 10000L)
-        val options = arrayOf("Theme", "Layout", "Double-Tap Seek: ${seek / 1000}s", "About", "Check for Update",
-            "गाली Mute: " + if (prefs.getBoolean("mute_bad_words", false)) "ON" else "OFF",
-            "Auto Blur: " + if (prefs.getBoolean("auto_blur", false)) "ON" else "OFF",
-            "आवाज़ से गाली Mute: " + if (prefs.getBoolean("speech_mute", false)) "ON" else "OFF")
-        dialog().setTitle("Settings").setItems(options) { _, which ->
-            when (which) {
-                0 -> choose("Theme", arrayOf("Auto (System)", "Light", "Dark"), "theme")
-                1 -> choose("Layout", arrayOf("List", "Grid", "Large Thumbnail"), "home_layout")
-                2 -> {
-                    prefs.edit().putLong("seek_step", if (seek == 10000L) 20000L else 10000L).apply()
-                    openSettingsDialog()
-                }
-                3 -> dialog().setTitle("About MXTc Player")
-                    .setMessage("MXTc Player (${BuildConfig.VERSION_NAME})\nBuild by Tarun Chauhan")
-                    .setPositiveButton("OK", null).show()
-                4 -> checkUpdate(this)
-                7 -> {
-                    val on = prefs.getBoolean("speech_mute", false)
-                    dialog().setTitle("आवाज़ से गाली Mute")
-                        .setMessage("हिंदी और English गालियाँ सुनकर आवाज़ बंद करता है।\n\nपहली बार लगभग 90 MB मॉडल download होंगे (Wi-Fi रखें)। वीडियो चलने के साथ scan होता है, इसलिए शुरू की या आगे कूदने पर कुछ गालियाँ छूट सकती हैं। पहचान हर बार सही नहीं होती।")
-                        .setPositiveButton(if (on) "बंद करें" else "चालू करें") { _, _ ->
-                            prefs.edit().putBoolean("speech_mute", !on).apply()
-                        }
-                        .setNegativeButton("Cancel", null).show()
-                }
-                6 -> {
-                    val on = prefs.getBoolean("auto_blur", false)
-                    dialog().setTitle("Auto Blur")
-                        .setMessage("चालू होने पर, अश्लील दृश्य पहचान में आते ही वीडियो धुंधला हो जाएगा। जाँच फ़ोन पर ही होती है।\n\nदृश्य आधे-एक second तक दिख सकता है। AI से चूक या गलत पहचान भी हो सकती है।")
-                        .setPositiveButton(if (on) "बंद करें" else "चालू करें") { _, _ ->
-                            prefs.edit().putBoolean("auto_blur", !on).apply()
-                        }
-                        .setNegativeButton("Cancel", null).show()
-                }
-                5 -> {
-                    val on = prefs.getBoolean("mute_bad_words", false)
-                    dialog().setTitle("गाली Mute")
-                        .setMessage("चालू होने पर, जिस subtitle line में गाली होगी, उस line के दौरान आवाज़ बंद रहेगी।\n\n1. इसे चालू करें।\n2. वीडियो में subtitle चालू रखें।\n\nबिना subtitle वाले वीडियो पर यह काम नहीं करेगा। कुछ गालियाँ छूट भी सकती हैं।")
-                        .setPositiveButton(if (on) "बंद करें" else "चालू करें") { _, _ ->
-                            prefs.edit().putBoolean("mute_bad_words", !on).apply()
-                        }
-                        .setNegativeButton("Cancel", null).show()
-                }
-            }
-        }.setNegativeButton("Close", null).show().also { d -> val i = (0 until d.listView.count).indexOfFirst { pick.isNotEmpty() && d.listView.adapter.getItem(it).toString().startsWith(pick) }; if (i >= 0) d.listView.performItemClick(null, i, i.toLong()) }
+        startActivityForResult(Intent(this, SettingsActivity::class.java), 8)
     }
 
     private fun choose(title: String, items: Array<String>, key: String) {
@@ -555,6 +517,11 @@ class MainActivity : Activity() {
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
         if (request == 7 && result == RESULT_OK) showCategory("PRIVATE")
+        if (request == 8) when {
+            result == 1 -> checkUpdate(this)
+            result == 2 -> openShareDialog()
+            data?.getBooleanExtra("changed", false) == true -> recreate()
+        }
     }
 
     private fun togglePrivate(video: VideoItem) {
@@ -578,11 +545,13 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        applyPrivacy()
         super.onStop()
         if (activeCategory == "PRIVATE" && !openingPlayer) showCategory("ALL")
     }
 
     override fun onResume() {
+        applyPrivacy()
         super.onResume()
         openingPlayer = false
         if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {

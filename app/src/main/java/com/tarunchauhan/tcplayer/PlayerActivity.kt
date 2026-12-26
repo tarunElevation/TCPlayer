@@ -546,7 +546,20 @@ class PlayerActivity : Activity() {
         val exo = ExoPlayer.Builder(this).setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)).build()
         player = exo
         playerView.player = exo
-        exo.setPlaybackSpeed(speeds[speedIndex])
+        exo.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) = updateAutoPip(isPlaying)
+        })
+        applyBoost(exo.audioSessionId)
+        exo.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = applyBoost(audioSessionId)
+        })
+        val lang = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        val audioLang = lang.getString("audio_lang", null)
+        val subLang = lang.getString("sub_lang", null)
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguage(audioLang)
+            .setPreferredTextLanguage(subLang).build()
+        applySpeed(exo, speeds[speedIndex])
         exo.setMediaItem(buildMediaItem(videoUri!!, subtitleUri))
         applySubtitleStyle()
         exo.addListener(object : androidx.media3.common.Player.Listener {
@@ -560,15 +573,24 @@ class PlayerActivity : Activity() {
 
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val savedPos = prefs.getLong("pos_$uriKey", 0L)
-        if (savedPos > 1500L) {
-            exo.seekTo(savedPos)
-            showHud("RESUMED ${formatMs(savedPos)}")
-        }
+        val mode = if (resumedKey == uriKey) 0 else prefs.getInt("resume_mode", 0)
+        resumedKey = uriKey
+        val askResume = savedPos > 1500L && mode == 1
+        if (savedPos > 1500L && mode != 2) exo.seekTo(savedPos)
+        if (savedPos > 1500L && mode == 0) showHud("RESUMED ${formatMs(savedPos)}")
+        if (askResume) android.app.AlertDialog.Builder(this)
+            .setTitle("Resume from ${formatMs(savedPos)}?")
+            .setPositiveButton("Resume") { _, _ -> player?.play() }
+            .setNegativeButton("Start Over") { _, _ -> player?.seekTo(0L); player?.play() }
+            .setOnCancelListener { player?.play() }
+            .show()
         exo.prepare()
-        exo.playWhenReady = true
+        exo.playWhenReady = !askResume
         startBlurWatch(exo)
         startSpeechMute(exo)
     }
+
+    private var resumedKey: String? = null
 
     private val badWords = setOf(
         "fuck", "fucking", "fucker", "motherfucker", "shit", "bitch", "bastard", "asshole",
@@ -694,6 +716,46 @@ class PlayerActivity : Activity() {
         return builder.build()
     }
 
+    private var loud: android.media.audiofx.LoudnessEnhancer? = null
+    private var night: android.media.audiofx.DynamicsProcessing? = null
+
+    private fun releaseBoost() {
+        loud?.release(); loud = null
+        night?.release(); night = null
+    }
+
+    private fun applyBoost(session: Int) {
+        releaseBoost()
+        if (session == 0) return
+        val p = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        try {
+            val gain = p.getInt("audio_boost", 0)
+            if (gain > 0) loud = android.media.audiofx.LoudnessEnhancer(session).apply { setTargetGain(gain); enabled = true }
+            if (Build.VERSION.SDK_INT >= 28 && p.getBoolean("night_mode", false)) {
+                val cfg = android.media.audiofx.DynamicsProcessing.Config.Builder(
+                    android.media.audiofx.DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                    2, false, 0, true, 1, false, 0, false).build()
+                val fx = android.media.audiofx.DynamicsProcessing(0, session, cfg)
+                val band = fx.getMbcBandByChannelIndex(0, 0)
+                band.isEnabled = true
+                band.cutoffFrequency = 20000f
+                band.attackTime = 5f
+                band.releaseTime = 100f
+                band.ratio = 4f
+                band.threshold = -30f
+                band.kneeWidth = 6f
+                band.noiseGateThreshold = -90f
+                band.expanderRatio = 1f
+                band.postGain = 8f
+                fx.setMbcBandAllChannelsTo(0, band)
+                fx.enabled = true
+                night = fx
+            }
+        } catch (_: Exception) {
+            showHud("AUDIO EFFECT NOT SUPPORTED")
+        }
+    }
+
     private fun applySubtitleStyle() {
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val size = prefs.getFloat("subtitle_size", 22f)
@@ -702,7 +764,7 @@ class PlayerActivity : Activity() {
         val position = prefs.getFloat("subtitle_position", 0.08f)
         playerView.subtitleView?.apply {
             setStyle(CaptionStyleCompat(foreground, background, Color.TRANSPARENT,
-                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, Typeface.DEFAULT))
+                if (prefs.getBoolean("subtitle_outline", true)) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE, Color.BLACK, Typeface.DEFAULT))
             setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, size)
             setBottomPaddingFraction(position)
         }
@@ -895,7 +957,7 @@ class PlayerActivity : Activity() {
     private fun cycleSpeed() {
         speedIndex = (speedIndex + 1) % speeds.size
         val sp = speeds[speedIndex]
-        player?.setPlaybackSpeed(sp)
+        applySpeed(player, sp)
         showHud("SPEED: ${sp}x")
     }
 
@@ -978,7 +1040,11 @@ class PlayerActivity : Activity() {
     private fun setupGestures() {
         val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        var startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        var startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+        val sensPrefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        val volSens = sensPrefs.getFloat("sens_volume", 1f)
+        val swipeOn = sensPrefs.getBoolean("swipe_on", true)
+        val brightSens = sensPrefs.getFloat("sens_brightness", 1f)
         var screenBrightness = window.attributes.screenBrightness.let { if (it < 0f) 0.5f else it }
 
         val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -994,7 +1060,7 @@ class PlayerActivity : Activity() {
 
         val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean {
-                startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
                 return true
             }
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
@@ -1018,21 +1084,22 @@ class PlayerActivity : Activity() {
             override fun onLongPress(e: MotionEvent) {
                 if (isTouchLocked) return
                 isFastHolding = true
-                player?.setPlaybackSpeed(2.0f)
+                applySpeed(player, 2.0f)
                 showHud("2.0x SPEED HOLD")
             }
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
                 if (isTouchLocked) return false
                 val h = playerView.height.coerceAtLeast(1).toFloat()
                 val w = playerView.width.coerceAtLeast(1).toFloat()
-                if (abs(distanceY) > abs(distanceX) * 1.35f) {
+                if (swipeOn && abs(distanceY) > abs(distanceX) * 1.35f) {
                     val deltaNorm = distanceY / h
                     if (e2.x >= w * 0.5f) {
-                        val nextVol = (startVol + deltaNorm * maxVol).toInt().coerceIn(0, maxVol)
+                        startVol = (startVol + deltaNorm * maxVol * volSens).coerceIn(0f, maxVol.toFloat())
+                        val nextVol = (startVol + 0.5f).toInt()
                         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
                         showHud("🔊 VOLUME: ${(nextVol * 100) / maxVol}%")
                     } else {
-                        screenBrightness = (screenBrightness + deltaNorm).coerceIn(0.05f, 1.0f)
+                        screenBrightness = (screenBrightness + deltaNorm * brightSens).coerceIn(0.05f, 1.0f)
                         val lp = window.attributes
                         lp.screenBrightness = screenBrightness
                         window.attributes = lp
@@ -1048,7 +1115,7 @@ class PlayerActivity : Activity() {
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 if (isFastHolding) {
                     isFastHolding = false
-                    player?.setPlaybackSpeed(speeds[speedIndex])
+                    applySpeed(player, speeds[speedIndex])
                     showHud("SPEED: ${speeds[speedIndex]}x")
                 }
             }
@@ -1138,6 +1205,30 @@ class PlayerActivity : Activity() {
         effectsSessionId = 0
     }
 
+    private fun applySpeed(p: ExoPlayer?, sp: Float) {
+        val lock = getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("pitch_lock", true)
+        p?.playbackParameters = androidx.media3.common.PlaybackParameters(sp, if (lock) 1f else sp)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val on = getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("auto_pip", false)
+        if (Build.VERSION.SDK_INT < 31 && on && player?.isPlaying == true) enterPiP()
+    }
+
+    // Our own screens (file picker, share) must not trigger Auto PiP
+    override fun startActivityForResult(intent: android.content.Intent, requestCode: Int, options: Bundle?) {
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    private fun updateAutoPip(playing: Boolean) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            val on = getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("auto_pip", false)
+            setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(on && playing).build())
+        }
+    }
+
     private fun saveProgress() {
         val p = player ?: return
         val cur = p.currentPosition
@@ -1151,17 +1242,20 @@ class PlayerActivity : Activity() {
     private fun releasePlayer() {
         saveProgress()
         releaseAudioEffects()
+        releaseBoost()
         player?.release()
         player = null
     }
 
     override fun onStart() {
         super.onStart()
+        applyPrivacy()
         if (player == null && videoUri != null && ::playerView.isInitialized) initPlayer()
     }
 
     override fun onPause() {
         super.onPause()
+        applyPrivacy()
         saveProgress()
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode
         if (!inPip) player?.pause()
