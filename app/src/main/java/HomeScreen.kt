@@ -48,9 +48,9 @@ private fun isScreen(v: HomeVideo) = v.path.contains("screenrecord") || v.path.c
 
 private fun inGroup(v: HomeVideo, key: String) = when (key) {
     "SCREEN" -> isScreen(v)
-    "SOCIAL" -> listOf("whatsapp", "instagram", "snapchat", "telegram").any { v.path.contains(it) }
+    "SOCIAL" -> isSocial(v.path, v.name, v.ms)
     "DOWNLOADS" -> v.path.contains("/download")
-    else -> !isScreen(v) && (v.path.contains("/movies/") || v.ms >= 40 * 60 * 1000)
+    else -> !isScreen(v) && !v.path.contains("/dcim/") && v.ms >= 40 * 60 * 1000
 }
 
 fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Unit) {
@@ -186,9 +186,9 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     }, wide())
 
     val nav = LinearLayout(activity).apply { setBackgroundColor(Color.parseColor("#121922")) }
-    fun navItem(s: String, click: () -> Unit) = nav.addView(label(s, 13f).apply {
+    fun navItem(s: String, click: () -> Unit) = nav.addView(label(s, 16f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
-        setPadding(0, dp(10), 0, dp(10))
+        setPadding(0, dp(20), 0, dp(20))
         setOnClickListener { click() }
     }, LinearLayout.LayoutParams(0, -2, 1f))
     navItem("⌂\nHome") {}
@@ -211,25 +211,8 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         activity.runOnUiThread {
             all = videos
             counts.forEach { (key, view) -> view.text = "${videos.count { inGroup(it, key) }} Videos" }
-            strips.forEach { (key, pair) ->
-                val (strip, pics) = pair
-                strip.removeAllViews()
-                videos.filter { inGroup(it, key) }.take(pics).forEach { v ->
-                    val image = ImageView(activity).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        background = box("#111827")
-                        clipToOutline = true
-                    }
-                    strip.addView(image, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(4) })
-                    if (Build.VERSION.SDK_INT >= 29) thread {
-                        try {
-                            val bmp = activity.contentResolver.loadThumbnail(v.uri, Size(320, 320), null)
-                            image.post { image.setImageBitmap(bmp) }
-                        } catch (_: Exception) {
-                        }
-                    }
-                }
-            }
+            fillStrips(activity, strips, { key -> videos.filter { inGroup(it, key) }.map { it.uri to it.ms } },
+                videos.filter { inGroup(it, "SOCIAL") }.map { "${it.path} ${it.name}".lowercase() }) { play(it) }
         }
     }
 
