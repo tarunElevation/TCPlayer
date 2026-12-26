@@ -393,6 +393,7 @@ class MainActivity : Activity() {
             setMargins(dp(12), 0, dp(12), 0)
         })
         root.addView(catScroll)
+        root.addView(myCameraCard(this) { openingPlayer = true })
         root.addView(subBar)
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
