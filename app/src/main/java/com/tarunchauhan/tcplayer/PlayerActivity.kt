@@ -546,7 +546,7 @@ class PlayerActivity : Activity() {
         val exo = ExoPlayer.Builder(this).setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)).build()
         player = exo
         playerView.player = exo
-        exo.setPlaybackSpeed(speeds[speedIndex])
+        applySpeed(exo, speeds[speedIndex])
         exo.setMediaItem(buildMediaItem(videoUri!!, subtitleUri))
         applySubtitleStyle()
         exo.addListener(object : androidx.media3.common.Player.Listener {
@@ -560,15 +560,24 @@ class PlayerActivity : Activity() {
 
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val savedPos = prefs.getLong("pos_$uriKey", 0L)
-        if (savedPos > 1500L) {
-            exo.seekTo(savedPos)
-            showHud("RESUMED ${formatMs(savedPos)}")
-        }
+        val mode = if (resumedKey == uriKey) 0 else prefs.getInt("resume_mode", 0)
+        resumedKey = uriKey
+        val askResume = savedPos > 1500L && mode == 1
+        if (savedPos > 1500L && mode != 2) exo.seekTo(savedPos)
+        if (savedPos > 1500L && mode == 0) showHud("RESUMED ${formatMs(savedPos)}")
+        if (askResume) android.app.AlertDialog.Builder(this)
+            .setTitle("Resume from ${formatMs(savedPos)}?")
+            .setPositiveButton("Resume") { _, _ -> player?.play() }
+            .setNegativeButton("Start Over") { _, _ -> player?.seekTo(0L); player?.play() }
+            .setOnCancelListener { player?.play() }
+            .show()
         exo.prepare()
-        exo.playWhenReady = true
+        exo.playWhenReady = !askResume
         startBlurWatch(exo)
         startSpeechMute(exo)
     }
+
+    private var resumedKey: String? = null
 
     private val badWords = setOf(
         "fuck", "fucking", "fucker", "motherfucker", "shit", "bitch", "bastard", "asshole",
@@ -895,7 +904,7 @@ class PlayerActivity : Activity() {
     private fun cycleSpeed() {
         speedIndex = (speedIndex + 1) % speeds.size
         val sp = speeds[speedIndex]
-        player?.setPlaybackSpeed(sp)
+        applySpeed(player, sp)
         showHud("SPEED: ${sp}x")
     }
 
@@ -1021,7 +1030,7 @@ class PlayerActivity : Activity() {
             override fun onLongPress(e: MotionEvent) {
                 if (isTouchLocked) return
                 isFastHolding = true
-                player?.setPlaybackSpeed(2.0f)
+                applySpeed(player, 2.0f)
                 showHud("2.0x SPEED HOLD")
             }
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
@@ -1052,7 +1061,7 @@ class PlayerActivity : Activity() {
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 if (isFastHolding) {
                     isFastHolding = false
-                    player?.setPlaybackSpeed(speeds[speedIndex])
+                    applySpeed(player, speeds[speedIndex])
                     showHud("SPEED: ${speeds[speedIndex]}x")
                 }
             }
@@ -1140,6 +1149,23 @@ class PlayerActivity : Activity() {
         equalizer = null
         bassBoost = null
         effectsSessionId = 0
+    }
+
+    private fun applySpeed(p: ExoPlayer?, sp: Float) {
+        val lock = getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("pitch_lock", true)
+        p?.playbackParameters = androidx.media3.common.PlaybackParameters(sp, if (lock) 1f else sp)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val on = getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("auto_pip", false)
+        if (on && player?.isPlaying == true) enterPiP()
+    }
+
+    // Our own screens (file picker, share) must not trigger Auto PiP
+    override fun startActivityForResult(intent: android.content.Intent, requestCode: Int, options: Bundle?) {
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+        super.startActivityForResult(intent, requestCode, options)
     }
 
     private fun saveProgress() {

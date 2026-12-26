@@ -95,6 +95,11 @@ class SettingsActivity : Activity() {
             prefs.edit().putFloat("default_speed", speeds[it]).apply()
         }
 
+        pills("Resume Behavior", listOf("Always", "Ask", "Start Over"), prefs.getInt("resume_mode", 0)) {
+            prefs.edit().putInt("resume_mode", it).apply()
+        }
+        toggle("Pitch Lock", "Keep voice natural at any speed", "pitch_lock", true)
+        toggle("Auto PiP", "Keep playing in a small window on Home", "auto_pip")
         slider("Brightness Swipe Sensitivity", "sens_brightness")
         slider("Volume Swipe Sensitivity", "sens_volume")
 
@@ -174,9 +179,9 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun toggle(title: String, sub: String, key: String) {
+    private fun toggle(title: String, sub: String, key: String, def: Boolean = false) {
         val sw = Switch(this).apply {
-            isChecked = prefs.getBoolean(key, false)
+            isChecked = prefs.getBoolean(key, def)
             isClickable = false
             val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
             thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, Color.WHITE))
