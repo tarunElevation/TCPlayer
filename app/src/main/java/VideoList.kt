@@ -81,7 +81,8 @@ fun showVideoList(activity: Activity, title: String, videos: List<Triple<Uri, St
         override fun getItemId(position: Int) = position.toLong()
         override fun getView(position: Int, old: View?, parent: ViewGroup): View {
             val (uri, file, ms) = videos[position]
-            val (name, detail) = cleanTitle(file)
+            val (name, info) = cleanTitle(file)
+            val detail = listOf(info, languages(file)).filter { it.isNotEmpty() }.joinToString(" • ")
             val poster = ImageView(activity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = box()
@@ -142,3 +143,8 @@ fun showFolderPosters(activity: Activity, title: String, items: List<Pair<Uri, S
     }
     showVideoList(activity, title, items.map { Triple(it.first, it.second, times[it.first] ?: 0L) }, onOpen, extra)
 }
+
+private fun languages(file: String) = listOf("Hindi" to "hin|hindi", "English" to "eng|english",
+    "Tamil" to "tam|tamil", "Telugu" to "tel|telugu")
+    .filter { Regex("(?i)(?<![a-z])(${it.second})(?![a-z])").containsMatchIn(file) }
+    .joinToString(", ") { it.first }

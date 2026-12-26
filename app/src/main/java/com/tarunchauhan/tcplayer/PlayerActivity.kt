@@ -309,7 +309,7 @@ class PlayerActivity : Activity() {
         val list = playlist()
         val names = list.map { v ->
             val e = parseEp(v)!!
-            "Season ${e.season} • Episode ${e.ep}\n${v.name}"
+            "${e.show}\nSeason ${e.season} • Episode ${e.ep}"
         }.toTypedArray()
         AlertDialog.Builder(this).setTitle("Series")
             .setSingleChoiceItems(names, list.indexOfFirst { it.uri == cur.uri }) { d, i ->
