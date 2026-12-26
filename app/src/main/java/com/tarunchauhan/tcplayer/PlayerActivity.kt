@@ -546,6 +546,9 @@ class PlayerActivity : Activity() {
         val exo = ExoPlayer.Builder(this).setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)).build()
         player = exo
         playerView.player = exo
+        exo.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) = updateAutoPip(isPlaying)
+        })
         applyBoost(exo.audioSessionId)
         exo.addListener(object : androidx.media3.common.Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) = applyBoost(audioSessionId)
@@ -1210,13 +1213,20 @@ class PlayerActivity : Activity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val on = getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("auto_pip", false)
-        if (on && player?.isPlaying == true) enterPiP()
+        if (Build.VERSION.SDK_INT < 31 && on && player?.isPlaying == true) enterPiP()
     }
 
     // Our own screens (file picker, share) must not trigger Auto PiP
     override fun startActivityForResult(intent: android.content.Intent, requestCode: Int, options: Bundle?) {
         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NO_USER_ACTION)
         super.startActivityForResult(intent, requestCode, options)
+    }
+
+    private fun updateAutoPip(playing: Boolean) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            val on = getSharedPreferences("mxtc_player", MODE_PRIVATE).getBoolean("auto_pip", false)
+            setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(on && playing).build())
+        }
     }
 
     private fun saveProgress() {
