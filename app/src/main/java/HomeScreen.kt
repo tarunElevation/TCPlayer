@@ -131,7 +131,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     }
 
     val body = column().apply { setPadding(dp(16), dp(12), dp(16), dp(16)) }
-    body.addView(HomeHeader(activity, { go("SEARCH") }, { action("SHARE") }), LinearLayout.LayoutParams(-1, -2))
+    body.addView(HomeHeader(activity, { showSearch(activity, { k -> if (k == "PRIVATE") go(k) else action(k) }, onOpen) }, { action("SHARE") }, { action("SETTINGS") }), LinearLayout.LayoutParams(-1, -2))
     body.addView(label("▶  Quick Resume: Continue Watching   ›", 15f).apply {
         setPadding(dp(14), dp(18), dp(14), dp(18))
         background = box("#1A222D")
@@ -180,7 +180,6 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     navItem("⌂\nHome") {}
     navItem("▤\nFolders") { go("ALL") }
     navItem("♫\nPlaylists") { showPlaylist(activity, onOpen) }
-    navItem("⚙\nSettings") { action("SETTINGS") }
 
     val page = column().apply {
         fitsSystemWindows = true

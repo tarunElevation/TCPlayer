@@ -12,13 +12,13 @@ import androidx.core.graphics.PathParser
 
 private fun svg(data: String): Path = PathParser.createPathFromPathData(data)
 
-class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit) : FrameLayout(context) {
+class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settings: () -> Unit) : FrameLayout(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val box = svg("M22 0H268Q290 0 290 22V46Q290 68 312 68H336Q358 68 358 90V178Q358 200 336 200H22Q0 200 0 178V22Q0 0 22 0Z")
-    private val searchBox = svg("M320 0H340Q358 0 358 18V38Q358 56 340 56H320Q302 56 302 38V18Q302 0 320 0Z")
+    private val box = svg("M22 0H204Q226 0 226 22V46Q226 68 248 68H336Q358 68 358 90V178Q358 200 336 200H22Q0 200 0 178V22Q0 0 22 0Z")
+    private val searchBox = svg("M256 0H276Q294 0 294 18V38Q294 56 276 56H256Q238 56 238 38V18Q238 0 256 0Z")
     private val shareBox = svg("M302 76H318Q334 76 334 92V108Q334 124 318 124H302Q286 124 286 108V92Q286 76 302 76Z")
     private val doodles = svg("M8 8L22 16L8 24Z M40 12h18v14H40z M40 16h18 M45 12l-3 4 M53 12l-3 4 " +
         "M78 26V8l10 3 M10 46h6l3-4h8l3 4h6v16H10z M56 40v16 M50 50l6 6 6-6 M48 62h16 " +
@@ -26,6 +26,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit) : Fram
         "M48 72l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z M70 76h7l3 4h12v12H70z")
     private val play = svg("M22 91L37 100L22 109Z")
     private val searchButton = button("Search", search)
+    private val settingsButton = button("Settings", settings)
     private val shareButton = button("Share", share)
 
     init {
@@ -43,13 +44,15 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit) : Fram
         val s = w / 358f
         fun exact(v: Float) = MeasureSpec.makeMeasureSpec(v.toInt(), MeasureSpec.EXACTLY)
         searchButton.measure(exact(56 * s), exact(56 * s))
+        settingsButton.measure(exact(56 * s), exact(56 * s))
         shareButton.measure(exact(48 * s), exact(48 * s))
         setMeasuredDimension(w, (202 * s).toInt())
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val s = width / 358f
-        searchButton.layout((302 * s).toInt(), 0, width, (56 * s).toInt())
+        searchButton.layout((238 * s).toInt(), 0, (294 * s).toInt(), (56 * s).toInt())
+        settingsButton.layout((302 * s).toInt(), 0, width, (56 * s).toInt())
         shareButton.layout((286 * s).toInt(), (76 * s).toInt(), (334 * s).toInt(), (124 * s).toInt())
     }
 
@@ -90,9 +93,10 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit) : Fram
         p.style = Paint.Style.STROKE
         p.strokeWidth = 2.6f
         p.color = Color.WHITE
-        ring(c, 328f, 26f, 8f)
-        c.drawLine(334f, 32f, 340f, 38f, p)
+        ring(c, 264f, 26f, 8f)
+        c.drawLine(270f, 32f, 276f, 38f, p)
 
+        drawGear(c, p)
         paint(c, shareBox, "#2B2147", "#8B5CF6")
         p.style = Paint.Style.STROKE
         p.strokeWidth = 2f
@@ -127,5 +131,26 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit) : Fram
         c.drawText("M", 24f, y, p)
         c.drawText("XT", xt, y, p)
         c.drawText("C P.", xt + p.measureText("XT") + 5f, y, p)
+    }
+}
+
+private fun drawGear(c: Canvas, p: Paint) {
+    val box = svg("M320 0H340Q358 0 358 18V38Q358 56 340 56H320Q302 56 302 38V18Q302 0 320 0Z")
+    p.style = Paint.Style.FILL
+    p.color = Color.parseColor("#1F2733")
+    c.drawPath(box, p)
+    p.style = Paint.Style.STROKE
+    p.strokeWidth = 1.5f
+    p.color = Color.parseColor("#8B5CF6")
+    c.drawPath(box, p)
+    p.strokeWidth = 2.6f
+    p.color = Color.WHITE
+    c.drawCircle(330f, 28f, 8f, p)
+    c.drawCircle(330f, 28f, 2.5f, p)
+    for (i in 0..7) {
+        val r = Math.toRadians(i * 45.0)
+        val x = Math.cos(r).toFloat()
+        val y = Math.sin(r).toFloat()
+        c.drawLine(330f + 9f * x, 28f + 9f * y, 330f + 13f * x, 28f + 13f * y, p)
     }
 }

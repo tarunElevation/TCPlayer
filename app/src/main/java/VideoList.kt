@@ -20,7 +20,7 @@ import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 
-private fun cleanTitle(file: String): Pair<String, String> {
+fun cleanTitle(file: String): Pair<String, String> {
     val name = file.substringBeforeLast('.')
     fun tidy(s: String) = s.replace(Regex("[._]+"), " ").trim(' ', '-', '(', '[')
     Regex("(?i)^(.*?)[ ._-]*s(\\d{1,2})[ ._-]*e(\\d{1,3})").find(name)?.let {

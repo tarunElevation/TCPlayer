@@ -401,7 +401,7 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = if (dark) 0 else
             (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
 
-        addHomeScreen(this, { openingPlayer = true }) { a -> when (a) { "SEARCH" -> { search.visibility = View.VISIBLE; catScroll.visibility = View.VISIBLE }; "SETTINGS" -> openSettingsDialog(); "SHARE" -> openShareDialog(); "PRIVATE" -> unlockPrivate(); else -> showCategory(a) } }
+        addHomeScreen(this, { openingPlayer = true }) { a -> when (a) { "SEARCH" -> { search.visibility = View.VISIBLE; catScroll.visibility = View.VISIBLE }; "SETTINGS" -> openSettingsDialog(); "SHARE" -> openShareDialog(); "PRIVATE" -> unlockPrivate(); else -> if (a.startsWith("SET:")) openSettingsDialog(a.drop(4)) else showCategory(a) } }
         showSubscribeOnce()
         if (state == null) checkUpdate(this)
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
@@ -474,7 +474,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openSettingsDialog() {
+    private fun openSettingsDialog(pick: String = "") {
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val seek = prefs.getLong("seek_step", 10000L)
         val options = arrayOf("Theme", "Layout", "Double-Tap Seek: ${seek / 1000}s", "About", "Check for Update",
@@ -521,7 +521,7 @@ class MainActivity : Activity() {
                         .setNegativeButton("Cancel", null).show()
                 }
             }
-        }.setNegativeButton("Close", null).show()
+        }.setNegativeButton("Close", null).show().also { d -> val i = (0 until d.listView.count).indexOfFirst { pick.isNotEmpty() && d.listView.adapter.getItem(it).toString().startsWith(pick) }; if (i >= 0) d.listView.performItemClick(null, i, i.toLong()) }
     }
 
     private fun choose(title: String, items: Array<String>, key: String) {
