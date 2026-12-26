@@ -20,6 +20,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.concurrent.thread
 
+var homeBack: (() -> Boolean)? = null
+
 private class HomeVideo(val uri: Uri, val name: String, val path: String, val ms: Long)
 
 private fun homeVideos(context: Context): List<HomeVideo> {
@@ -200,6 +202,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         }
     }
 
+    homeBack = { if (frame.visibility != View.VISIBLE) { showHome(true); true } else false }
     activity.addContentView(frame, FrameLayout.LayoutParams(-1, -1))
     activity.addContentView(homeButton, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
         setMargins(0, 0, dp(20), dp(70))

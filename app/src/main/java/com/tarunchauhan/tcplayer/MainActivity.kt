@@ -572,6 +572,11 @@ class MainActivity : Activity() {
             .setNegativeButton("नहीं", null).show()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (homeBack?.invoke() == true) { activeFolder = null; showCategory("ALL") } else super.onBackPressed()
+    }
+
     override fun onStop() {
         super.onStop()
         if (activeCategory == "PRIVATE" && !openingPlayer) showCategory("ALL")
