@@ -437,6 +437,7 @@ class PlayerActivity : Activity() {
         action(R.drawable.pl_lock, "Lock") { toggleTouchLock(true) }
         action(R.drawable.pl_more, "More") { showMoreMenu() }
         action(R.drawable.pl_series, "Series") { showSeries() }
+        action(android.R.drawable.ic_menu_slideshow, "Scenes") { showBestScenes(this, videoUri!!) { player } }
         action(R.drawable.pl_quality, "Quality") { showQuality() }
         action(R.drawable.pl_subs, "Audio & Subtitles") { showAudioSubtitleDialog() }
         controlDock.addView(row)
