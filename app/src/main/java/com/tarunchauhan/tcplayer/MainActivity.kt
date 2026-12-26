@@ -393,7 +393,6 @@ class MainActivity : Activity() {
             setMargins(dp(12), 0, dp(12), 0)
         })
         root.addView(catScroll)
-        root.addView(myCameraCard(this) { openingPlayer = true })
         root.addView(subBar)
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -402,6 +401,7 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = if (dark) 0 else
             (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
 
+        addHomeScreen(this, { openingPlayer = true }) { a -> when (a) { "SEARCH" -> { search.visibility = View.VISIBLE; catScroll.visibility = View.VISIBLE }; "SETTINGS" -> openSettingsDialog(); "SHARE" -> openShareDialog(); "PRIVATE" -> unlockPrivate(); else -> showCategory(a) } }
         showSubscribeOnce()
         if (state == null) checkUpdate(this)
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
