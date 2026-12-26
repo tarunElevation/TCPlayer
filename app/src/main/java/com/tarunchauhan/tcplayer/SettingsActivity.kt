@@ -23,14 +23,16 @@ class SettingsActivity : Activity() {
     private val sections = mutableListOf<Triple<String, TextView, LinearLayout>>()
     private lateinit var body: LinearLayout
     private var changed = false
+    private var currentPage: String? = null
+    private val homeCards = mutableListOf<Pair<String, View>>()
     private var dark = true
-    private val accent = Color.parseColor("#8B5CF6")
-    private val gold = Color.parseColor("#D4A437")
-    private val muted = Color.parseColor("#8E8E93")
-    private val bg get() = Color.parseColor(if (dark) "#000000" else "#F2F2F7")
-    private val cardColor get() = Color.parseColor(if (dark) "#17171A" else "#FFFFFF")
-    private val fg get() = Color.parseColor(if (dark) "#F5F5F7" else "#111113")
-    private val line get() = Color.parseColor(if (dark) "#2A2A2E" else "#E5E5EA")
+    private val accent = Color.parseColor("#D6B879")
+    private val gold = Color.parseColor("#D6B879")
+    private val muted = Color.parseColor("#8B969C")
+    private val bg get() = Color.parseColor(if (dark) "#080B0E" else "#F2F5F5")
+    private val cardColor get() = Color.parseColor(if (dark) "#12191D" else "#FFFFFF")
+    private val fg get() = Color.parseColor(if (dark) "#F4F7F6" else "#11191B")
+    private val line get() = Color.parseColor(if (dark) "#263238" else "#E0E8E8")
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun round(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
@@ -57,7 +59,7 @@ class SettingsActivity : Activity() {
         val search = EditText(this).apply {
             hint = "Search settings"; textSize = 15f; setSingleLine()
             setTextColor(fg); setHintTextColor(muted)
-            background = round(cardColor, 24); setPadding(dp(20), 0, dp(20), 0)
+            background = GradientDrawable().apply { setColor(cardColor); cornerRadius = dp(16).toFloat(); setStroke(dp(1), line) }; setPadding(dp(18), 0, dp(18), 0)
         }
         root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(dp(16), 0, dp(16), 0) })
 
@@ -66,7 +68,10 @@ class SettingsActivity : Activity() {
         build()
 
         search.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) = filter(s.toString().trim())
+            override fun afterTextChanged(s: Editable?) {
+                val q = s.toString().trim()
+                if (currentPage == null) filterHome(q) else filter(q)
+            }
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
@@ -85,77 +90,220 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun build() {
-        section("PLAYBACK & GESTURES")
-        val seeks = listOf(5000L, 10000L, 15000L, 30000L)
-        pills("Double-Tap Seek", listOf("5s", "10s", "15s", "30s"), seeks.indexOf(prefs.getLong("seek_step", 10000L))) {
-            prefs.edit().putLong("seek_step", seeks[it]).apply()
-        }
-        val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-        pills("Default Playback Speed", listOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x"), speeds.indexOf(prefs.getFloat("default_speed", 1f))) {
-            prefs.edit().putFloat("default_speed", speeds[it]).apply()
-        }
+    private fun build() { showHome() }
 
-        pills("Resume Behavior", listOf("Always", "Ask", "Start Over"), prefs.getInt("resume_mode", 0)) {
-            prefs.edit().putInt("resume_mode", it).apply()
+    private fun showHome() {
+        currentPage = null
+        sections.clear()
+        homeCards.clear()
+        body.removeAllViews()
+        body.addView(text("YOUR PLAYER, YOUR WAY", 11f, gold).apply {
+            letterSpacing = 0.16f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(dp(4), dp(18), 0, dp(5))
+        })
+        body.addView(text("Player Settings", 25f, fg).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(dp(4), 0, 0, dp(5))
+        })
+        body.addView(text("Customize your MX TC Player experience", 13f, muted).apply {
+            setPadding(dp(4), 0, 0, dp(20))
+        })
+        val items = listOf(
+            Triple("Playback", "Speed, seeking and resume behaviour", "▶"),
+            Triple("Video & Decoder", "Video decoder information", "▣"),
+            Triple("Audio", "Language, boost and sound options", "♫"),
+            Triple("Subtitles", "Language, size and text outline", "▤"),
+            Triple("Gestures & Controls", "Swipe and touch sensitivity", "✣"),
+            Triple("Library & Folders", "Video library layout", "▦"),
+            Triple("Appearance & Theme", "Theme and visual preferences", "◐"),
+            Triple("Privacy & Security", "Capture and recent-app privacy", "◆"),
+            Triple("Advanced", "Smart filters, cache and app tools", "⚙")
+        )
+        items.forEach { item ->
+            val card = categoryCard(item.first, item.second, item.third)
+            homeCards.add(item.first to card)
+            body.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(11)
+            })
         }
-        toggle("Pitch Lock", "Keep voice natural at any speed", "pitch_lock", true)
-        toggle("Auto PiP", "Keep playing in a small window on Home", "auto_pip")
-        slider("Brightness Swipe Sensitivity", "sens_brightness")
-        slider("Volume Swipe Sensitivity", "sens_volume")
+    }
 
-        toggle("Swipe Gestures", "Brightness and volume swipes", "swipe_on", true)
-
-        section("AUDIO & SUBTITLES")
-        language("Preferred Audio Language", "audio_lang")
-        language("Preferred Subtitle Language", "sub_lang")
-
-        val sizes = listOf(16f, 22f, 28f)
-        pills("Subtitle Size", listOf("Small", "Medium", "Large"), sizes.indexOf(prefs.getFloat("subtitle_size", 22f))) {
-            prefs.edit().putFloat("subtitle_size", sizes[it]).apply()
+    private fun categoryCard(title: String, subtitle: String, symbol: String): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), dp(15), dp(13), dp(15))
+            background = GradientDrawable().apply {
+                setColor(cardColor)
+                cornerRadius = dp(17).toFloat()
+                setStroke(dp(1), line)
+            }
+            isClickable = true
+            isFocusable = true
+            tag = "$title $subtitle"
+            setOnClickListener { openCategory(title) }
         }
-        toggle("Subtitle Outline", "Black border around text", "subtitle_outline", true)
-        val gains = listOf(0, 600, 1200)
-        pills("Audio Boost", listOf("Off", "+6 dB", "+12 dB"), gains.indexOf(prefs.getInt("audio_boost", 0))) {
-            prefs.edit().putInt("audio_boost", gains[it]).apply()
+        card.addView(text(symbol, 23f, gold).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(if (dark) Color.parseColor("#202A2B") else Color.parseColor("#EDF3F1"))
+                cornerRadius = dp(13).toFloat()
+            }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+            rightMargin = dp(14)
+        })
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(title, 15f, fg).apply {
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            })
+            addView(text(subtitle, 12f, muted).apply { setPadding(0, dp(4), 0, 0) })
         }
-        toggle("Night Mode", "Softer loud sounds (Android 9+)", "night_mode")
+        card.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(text("›", 27f, gold).apply { gravity = Gravity.CENTER })
+        return card
+    }
 
-        section("SMART CONTENT FILTER")
-        toggle("Blur Sensitive Visuals", "On-device; a scene may show briefly first", "auto_blur")
-        toggle("Mute Words from Subtitles", "Needs subtitles turned on", "mute_bad_words")
-        toggle("Mute Words from Audio", "Downloads about 90 MB on first use", "speech_mute")
+    private fun filterHome(q: String) {
+        homeCards.forEach { (name, card) ->
+            card.visibility = if (q.isEmpty() || name.contains(q, true) ||
+                card.tag.toString().contains(q, true)) View.VISIBLE else View.GONE
+        }
+    }
 
-        section("PRIVACY & SECURITY")
-        toggle("Block Screenshots", "Also blocks screen recording", "block_capture")
-        toggle("Hide in Recents", "Hide app preview (Android 13+)", "hide_recents")
+    private fun openCategory(name: String) {
+        currentPage = name
+        sections.clear()
+        body.removeAllViews()
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(16))
+        }
+        header.addView(text("‹", 31f, gold).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Back"
+            setOnClickListener { showHome() }
+        }, LinearLayout.LayoutParams(dp(48), dp(52)))
+        header.addView(text(name, 20f, fg).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        body.addView(header)
 
-        section("APPEARANCE")
-        pills("Theme Mode", listOf("Auto", "Light", "Dark"), prefs.getInt("theme", 0)) {
-            prefs.edit().putInt("theme", it).apply()
-            changed = true
-            recreate()
+        when (name) {
+            "Playback" -> {
+                section("PLAYBACK")
+                val seeks = listOf(5000L, 10000L, 15000L, 30000L)
+                pills("Double-Tap Seek", listOf("5s", "10s", "15s", "30s"),
+                    seeks.indexOf(prefs.getLong("seek_step", 10000L)).coerceAtLeast(0)) {
+                    prefs.edit().putLong("seek_step", seeks[it]).apply()
+                }
+                val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+                pills("Default Playback Speed", listOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x"),
+                    speeds.indexOf(prefs.getFloat("default_speed", 1f)).coerceAtLeast(0)) {
+                    prefs.edit().putFloat("default_speed", speeds[it]).apply()
+                }
+                pills("Resume Behavior", listOf("Always", "Ask", "Start Over"),
+                    prefs.getInt("resume_mode", 0).coerceIn(0, 2)) {
+                    prefs.edit().putInt("resume_mode", it).apply()
+                }
+                toggle("Pitch Lock", "Keep voice natural at any speed", "pitch_lock", true)
+                toggle("Auto PiP", "Keep playing in a small window on Home", "auto_pip")
+            }
+            "Video & Decoder" -> {
+                section("VIDEO & DECODER")
+                row("Supported Video Decoders", "View hardware and software decoders") { codecInfo() }
+            }
+            "Audio" -> {
+                section("AUDIO")
+                language("Preferred Audio Language", "audio_lang")
+                val gains = listOf(0, 600, 1200)
+                pills("Audio Boost", listOf("Off", "+6 dB", "+12 dB"),
+                    gains.indexOf(prefs.getInt("audio_boost", 0)).coerceAtLeast(0)) {
+                    prefs.edit().putInt("audio_boost", gains[it]).apply()
+                }
+                toggle("Night Mode", "Softer loud sounds (Android 9+)", "night_mode")
+                row("Equalizer & Audio Effects", "Open audio controls from the player") {
+                    AlertDialog.Builder(this).setTitle("Audio Effects")
+                        .setMessage("Open a video and use Audio Effects in the player controls.")
+                        .setPositiveButton("OK", null).show()
+                }
+            }
+            "Subtitles" -> {
+                section("SUBTITLES")
+                language("Preferred Subtitle Language", "sub_lang")
+                val sizes = listOf(16f, 22f, 28f)
+                pills("Subtitle Size", listOf("Small", "Medium", "Large"),
+                    sizes.indexOf(prefs.getFloat("subtitle_size", 22f)).coerceAtLeast(0)) {
+                    prefs.edit().putFloat("subtitle_size", sizes[it]).apply()
+                }
+                toggle("Subtitle Outline", "Black border around text", "subtitle_outline", true)
+                row("More Subtitle Styling", "Open subtitle style controls in the player") {
+                    AlertDialog.Builder(this).setTitle("Subtitle Styling")
+                        .setMessage("Open a video and select Subtitle Style in player controls.")
+                        .setPositiveButton("OK", null).show()
+                }
+            }
+            "Gestures & Controls" -> {
+                section("GESTURES & CONTROLS")
+                toggle("Swipe Gestures", "Brightness and volume swipes", "swipe_on", true)
+                slider("Brightness Swipe Sensitivity", "sens_brightness")
+                slider("Volume Swipe Sensitivity", "sens_volume")
+                val seeks = listOf(5000L, 10000L, 15000L, 30000L)
+                pills("Double-Tap Seek", listOf("5s", "10s", "15s", "30s"),
+                    seeks.indexOf(prefs.getLong("seek_step", 10000L)).coerceAtLeast(0)) {
+                    prefs.edit().putLong("seek_step", seeks[it]).apply()
+                }
+            }
+            "Library & Folders" -> {
+                section("LIBRARY")
+                pills("Library Layout", listOf("List", "Grid", "Large"),
+                    prefs.getInt("home_layout", 0).coerceIn(0, 2)) {
+                    prefs.edit().putInt("home_layout", it).apply()
+                    changed = true
+                    report(RESULT_OK)
+                }
+            }
+            "Appearance & Theme" -> {
+                section("APPEARANCE")
+                pills("Theme Mode", listOf("Auto", "Light", "Dark"),
+                    prefs.getInt("theme", 0).coerceIn(0, 2)) {
+                    prefs.edit().putInt("theme", it).apply()
+                    changed = true
+                    recreate()
+                }
+            }
+            "Privacy & Security" -> {
+                section("PRIVACY & SECURITY")
+                toggle("Block Screenshots", "Also blocks screen recording", "block_capture")
+                toggle("Hide in Recents", "Hide app preview (Android 13+)", "hide_recents")
+            }
+            "Advanced" -> {
+                section("SMART CONTENT FILTER")
+                toggle("Blur Sensitive Visuals", "On-device; a scene may show briefly first", "auto_blur")
+                toggle("Mute Words from Subtitles", "Needs subtitles turned on", "mute_bad_words")
+                toggle("Mute Words from Audio", "Downloads about 90 MB on first use", "speech_mute")
+                section("APP & SHARING")
+                row("Share App", "Download link or APK") { report(2); finish() }
+                row("Codec Info", "Video decoders on this phone") { codecInfo() }
+                val used = cacheDir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+                row("Clear Cache", android.text.format.Formatter.formatShortFileSize(this, used)) {
+                    cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                    recreate()
+                }
+                row("Check for Update", "Version ${BuildConfig.VERSION_NAME}") { report(1); finish() }
+                row("About", "MX TC Player") {
+                    AlertDialog.Builder(this).setTitle("About MX TC Player")
+                        .setMessage("Version ${BuildConfig.VERSION_NAME}\nBuilt by Tarun Chauhan")
+                        .setPositiveButton("OK", null).show()
+                }
+            }
         }
-        pills("Library Layout", listOf("List", "Grid", "Large"), prefs.getInt("home_layout", 0)) {
-            prefs.edit().putInt("home_layout", it).apply()
-            changed = true
-            report(RESULT_OK)
-        }
+    }
 
-        section("APP & SHARING")
-        row("Share App", "Download link or APK") { report(2); finish() }
-        row("Codec Info", "Video decoders on this phone") { codecInfo() }
-        val used = cacheDir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
-        row("Clear Cache", android.text.format.Formatter.formatShortFileSize(this, used)) {
-            cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-            recreate()
-        }
-        row("Check for Update", "Version ${BuildConfig.VERSION_NAME}") { report(1); finish() }
-        row("About", "MXTc Player") {
-            AlertDialog.Builder(this).setTitle("About MXTc Player")
-                .setMessage("Version ${BuildConfig.VERSION_NAME}\nBuilt by Tarun Chauhan")
-                .setPositiveButton("OK", null).show()
-        }
+    override fun onBackPressed() {
+        if (currentPage != null) showHome() else super.onBackPressed()
     }
 
     private fun language(title: String, key: String) {
@@ -187,13 +335,33 @@ class SettingsActivity : Activity() {
     }
 
     private fun section(name: String) {
-        val head = text(name, 12f, muted).apply { setPadding(dp(12), dp(24), 0, dp(8)) }
+        val head = text("◆   $name", 12f, gold).apply {
+            letterSpacing = 0.10f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(26), dp(4), dp(11))
+        }
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = round(cardColor, 22); clipToOutline = true
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    cardColor,
+                    if (dark) Color.parseColor("#10171A")
+                    else Color.parseColor("#F8FAFA")
+                )
+            ).apply {
+                cornerRadius = dp(19).toFloat()
+                setStroke(dp(1), line)
+            }
+            clipToOutline = true
             showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
-            dividerDrawable = GradientDrawable().apply { setColor(line); setSize(0, dp(1)) }
+            dividerDrawable = GradientDrawable().apply {
+                setColor(line)
+                setSize(0, dp(1))
+            }
         }
+
         body.addView(head)
         body.addView(card)
         sections.add(Triple(name, head, card))
@@ -201,9 +369,9 @@ class SettingsActivity : Activity() {
 
     private fun base(title: String) = LinearLayout(this).apply {
         tag = title
-        minimumHeight = dp(56)
+        minimumHeight = dp(66)
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(18), dp(8), dp(18), dp(8))
+        setPadding(dp(18), dp(11), dp(18), dp(11))
         sections.last().third.addView(this)
     }
 
@@ -217,7 +385,7 @@ class SettingsActivity : Activity() {
         val t = TypedValue()
         theme.resolveAttribute(android.R.attr.selectableItemBackground, t, true)
         v.setBackgroundResource(t.resourceId)
-        v.setPadding(dp(18), dp(8), dp(18), dp(8))
+        v.setPadding(dp(18), dp(11), dp(18), dp(11))
     }
 
     private fun row(title: String, sub: String, run: () -> Unit) {
@@ -234,7 +402,7 @@ class SettingsActivity : Activity() {
             isClickable = false
             val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
             thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, Color.WHITE))
-            trackTintList = ColorStateList(states, intArrayOf(accent, muted))
+            trackTintList = ColorStateList(states, intArrayOf(Color.parseColor("#16B8A6"), muted))
         }
         base(title).apply {
             addView(texts(title, sub), LinearLayout.LayoutParams(0, -2, 1f))
@@ -276,7 +444,7 @@ class SettingsActivity : Activity() {
         val bar = LinearLayout(this).apply { background = round(line, 20); setPadding(dp(3), dp(3), dp(3), dp(3)) }
         val chips = names.map { text(it, 12f, fg).apply { gravity = Gravity.CENTER } }
         fun paint(n: Int) = chips.forEachIndexed { i, c ->
-            c.background = if (i == n) round(accent, 18) else null
+            c.background = if (i == n) GradientDrawable().apply { setColor(accent); cornerRadius = dp(13).toFloat() } else null
             c.setTextColor(if (i == n) Color.WHITE else fg)
         }
         chips.forEachIndexed { i, c ->
