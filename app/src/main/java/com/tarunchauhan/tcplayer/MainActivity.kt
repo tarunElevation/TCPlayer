@@ -340,7 +340,7 @@ class MainActivity : Activity() {
             horizontalSpacing = dp(10)
             verticalSpacing = dp(10)
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
-            setPadding(dp(12), dp(8), dp(12), dp(14))
+            setPadding(dp(12), dp(8), dp(12), dp(84))
             clipToPadding = false
             adapter = listAdapter
             setOnItemClickListener { _, _, position, _ ->
@@ -359,7 +359,6 @@ class MainActivity : Activity() {
             if (showingFolders()) false else { togglePrivate(videoRows[position]); true }
         }
 
-        root.addView(topBar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(10), dp(12), 0) })
         search.visibility = View.GONE
         catScroll.visibility = View.GONE
         val tools = LinearLayout(this).apply {
@@ -367,12 +366,10 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(8), dp(12), dp(6))
         }
         fun tool(symbol: String, action: () -> Unit) {
-            tools.addView(makeText(18f, cText, bold = true).apply {
-                text = symbol
-                gravity = Gravity.CENTER
+            tools.addView(ToolIcon(this@MainActivity, symbol, Color.parseColor(cText)).apply {
                 background = squircle(cCard, 14, cLine)
                 setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(8) })
+            }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(8) })
         }
         tool("⌕") {
             val show = search.visibility != View.VISIBLE
@@ -388,7 +385,18 @@ class MainActivity : Activity() {
             recreate()
         }
         tool("⚙") { openSettingsDialog() }
-        root.addView(tools)
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(12), dp(12), dp(4))
+        }
+        subBar.removeView(folderBadgeTv)
+        subBar.setPadding(dp(16), dp(4), dp(16), dp(4))
+        tools.setPadding(0, 0, 0, 0)
+        folderBadgeTv.setSingleLine()
+        folderBadgeTv.ellipsize = android.text.TextUtils.TruncateAt.END
+        header.addView(folderBadgeTv, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(tools)
+        root.addView(header)
         root.addView(search, LinearLayout.LayoutParams(-1, -2).apply {
             setMargins(dp(12), 0, dp(12), 0)
         })
