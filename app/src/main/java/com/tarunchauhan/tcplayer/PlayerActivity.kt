@@ -978,7 +978,10 @@ class PlayerActivity : Activity() {
     private fun setupGestures() {
         val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        var startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        var startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+        val sensPrefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        val volSens = sensPrefs.getFloat("sens_volume", 1f)
+        val brightSens = sensPrefs.getFloat("sens_brightness", 1f)
         var screenBrightness = window.attributes.screenBrightness.let { if (it < 0f) 0.5f else it }
 
         val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -994,7 +997,7 @@ class PlayerActivity : Activity() {
 
         val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean {
-                startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
                 return true
             }
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
@@ -1028,11 +1031,12 @@ class PlayerActivity : Activity() {
                 if (abs(distanceY) > abs(distanceX) * 1.35f) {
                     val deltaNorm = distanceY / h
                     if (e2.x >= w * 0.5f) {
-                        val nextVol = (startVol + deltaNorm * maxVol).toInt().coerceIn(0, maxVol)
+                        startVol = (startVol + deltaNorm * maxVol * volSens).coerceIn(0f, maxVol.toFloat())
+                        val nextVol = (startVol + 0.5f).toInt()
                         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
                         showHud("🔊 VOLUME: ${(nextVol * 100) / maxVol}%")
                     } else {
-                        screenBrightness = (screenBrightness + deltaNorm).coerceIn(0.05f, 1.0f)
+                        screenBrightness = (screenBrightness + deltaNorm * brightSens).coerceIn(0.05f, 1.0f)
                         val lp = window.attributes
                         lp.screenBrightness = screenBrightness
                         window.attributes = lp

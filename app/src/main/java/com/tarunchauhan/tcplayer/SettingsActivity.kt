@@ -95,6 +95,9 @@ class SettingsActivity : Activity() {
             prefs.edit().putFloat("default_speed", speeds[it]).apply()
         }
 
+        slider("Brightness Swipe Sensitivity", "sens_brightness")
+        slider("Volume Swipe Sensitivity", "sens_volume")
+
         section("SMART CONTENT FILTER")
         toggle("Blur Sensitive Visuals", "On-device; a scene may show briefly first", "auto_blur")
         toggle("Mute Words from Subtitles", "Needs subtitles turned on", "mute_bad_words")
@@ -188,6 +191,29 @@ class SettingsActivity : Activity() {
                 prefs.edit().putBoolean(key, sw.isChecked).apply()
             }
         }
+    }
+
+    private fun slider(title: String, key: String) {
+        val box = base(title).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.START }
+        val value = prefs.getFloat(key, 1f)
+        val label = text("$title  •  ${"%.1f".format(value)}x", 16f, fg)
+        box.addView(label)
+        val bar = SeekBar(this).apply {
+            max = 15
+            progress = Math.round((value - 0.5f) * 10)
+            progressTintList = ColorStateList.valueOf(accent)
+            thumbTintList = ColorStateList.valueOf(accent)
+        }
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(v: SeekBar?, p: Int, fromUser: Boolean) {
+                val x = 0.5f + p / 10f
+                label.text = "$title  •  ${"%.1f".format(x)}x"
+                if (fromUser) prefs.edit().putFloat(key, x).apply()
+            }
+            override fun onStartTrackingTouch(v: SeekBar?) {}
+            override fun onStopTrackingTouch(v: SeekBar?) {}
+        })
+        box.addView(bar, LinearLayout.LayoutParams(-1, dp(40)))
     }
 
     private fun pills(title: String, names: List<String>, selected: Int, pick: (Int) -> Unit) {
