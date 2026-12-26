@@ -77,11 +77,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         activity.startActivity(Intent(activity, PlayerActivity::class.java).setData(uri))
     }
     fun openGroup(title: String, key: String) {
-        val list = all.filter { inGroup(it, key) }
-        AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("$title (${list.size})")
-            .setItems(list.map { it.name }.toTypedArray()) { _, i -> play(list[i].uri) }
-            .setNegativeButton("Close", null).show()
+        showVideoList(activity, title, all.filter { inGroup(it, key) }.map { Triple(it.uri, it.name, it.ms) }, onOpen)
     }
     fun tile(icon: String, title: String, key: String, fill: String, stroke: String, height: Int, pics: Int) =
         column().apply {

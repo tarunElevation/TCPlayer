@@ -43,7 +43,7 @@ private fun frame(activity: Activity, uri: Uri, ms: Long): Bitmap? {
     }
 }
 
-private fun load(activity: Activity, image: ImageView, uri: Uri, ms: Long, movie: Boolean) {
+fun load(activity: Activity, image: ImageView, uri: Uri, ms: Long, movie: Boolean) {
     val key = "$uri$movie"
     cache.get(key)?.let { image.setImageBitmap(it); return }
     pool.execute {

@@ -220,6 +220,7 @@ class PlayerActivity : Activity() {
         setupGestures()
         restartHideTimer()
         ui.postDelayed(tickerRunnable, 400L)
+        if (intent.getBooleanExtra("scenes", false)) showBestScenes(this, videoUri!!) { player }
     }
 
     private data class Vid(val uri: Uri, val name: String, val folder: String)
