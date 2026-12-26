@@ -17,7 +17,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val box = svg("M22 0H204Q226 0 226 22V46Q226 68 248 68H336Q358 68 358 90V154Q358 176 336 176H22Q0 176 0 154V22Q0 0 22 0Z")
+    private val box = svg("M22 0H204Q226 0 226 22V46Q226 68 248 68H336Q358 68 358 90V122Q358 144 336 144H22Q0 144 0 122V22Q0 0 22 0Z")
     private val searchBox = svg("M256 0H276Q294 0 294 18V38Q294 56 276 56H256Q238 56 238 38V18Q238 0 256 0Z")
     private val shareBox = svg("M302 76H318Q334 76 334 92V108Q334 124 318 124H302Q286 124 286 108V92Q286 76 302 76Z")
     private val doodles = svg("M8 8L22 16L8 24Z M40 12h18v14H40z M40 16h18 M45 12l-3 4 M53 12l-3 4 " +
@@ -46,7 +46,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         searchButton.measure(exact(56 * s), exact(56 * s))
         settingsButton.measure(exact(56 * s), exact(56 * s))
         shareButton.measure(exact(48 * s), exact(48 * s))
-        setMeasuredDimension(w, (178 * s).toInt())
+        setMeasuredDimension(w, (146 * s).toInt())
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {

@@ -48,7 +48,25 @@ private fun homeVideos(context: Context): List<HomeVideo> {
 private fun isScreen(v: HomeVideo) = v.path.contains("screenrecord") || v.path.contains("screen record") ||
     v.path.contains("screen_record") || v.name.startsWith("screen", true)
 
+private val APPS = listOf(
+    Triple("whatsapp", "WhatsApp", "com.whatsapp"),
+    Triple("instagram", "Instagram", "com.instagram.android"),
+    Triple("youtube", "YouTube Shorts", "com.google.android.youtube"),
+    Triple("telegram", "Telegram", "org.telegram.messenger"),
+    Triple("snapchat", "Snapchat", "com.snapchat.android"),
+    Triple("facebook", "Facebook", "com.facebook.katana"),
+    Triple("other", "Other", "")
+)
+private val APP_KEYS = APPS.map { "APP:" + it.first }
+
+private fun appOf(v: HomeVideo): String {
+    val t = "${v.path} ${v.name}".lowercase()
+    return "APP:" + (APPS.dropLast(1).map { it.first }.firstOrNull { it in t }
+        ?: if ("shorts" in t) "youtube" else "other")
+}
+
 private fun inGroup(v: HomeVideo, key: String) = when (key) {
+    in APP_KEYS -> isSocial(v.path, v.name, v.ms) && appOf(v) == key
     "SCREEN" -> isScreen(v)
     "SOCIAL" -> isSocial(v.path, v.name, v.ms)
     "DOWNLOADS" -> v.path.contains("/download")
@@ -81,19 +99,31 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     fun openGroup(title: String, key: String) {
         showVideoList(activity, title, all.filter { inGroup(it, key) }.map { Triple(it.uri, it.name, it.ms) }, onOpen)
     }
-    fun tile(icon: String, title: String, key: String, fill: String, stroke: String, height: Int, pics: Int) =
+    fun tile(icon: View, iconSize: Int, title: String, key: String, fill: String, stroke: String, big: Boolean) =
         column().apply {
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             background = box(fill, stroke)
-            addView(HomeIcon(activity, icon), LinearLayout.LayoutParams(dp(if (key == "SOCIAL") 130 else if (key == "MOVIES") 110 else 56), dp(if (key == "MOVIES") 110 else 56)))
-            addView(label(title, 16f))
-            val strip = LinearLayout(activity)
-            addView(strip, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+            val head = LinearLayout(activity).apply {
+                orientation = if (big) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = box("#1AFFFFFF", "#26FFFFFF")
+            }
+            head.addView(icon, LinearLayout.LayoutParams(dp(iconSize), dp(iconSize)))
             val count = label("", 12f, "#94A3B8")
-            addView(count)
+            val names = column()
+            names.addView(label(title, if (big) 16f else 13f))
+            names.addView(count)
+            head.addView(names, LinearLayout.LayoutParams(-2, -2).apply { if (!big) leftMargin = dp(8) })
+            addView(head, LinearLayout.LayoutParams(-1, -2))
+            val strip = LinearLayout(activity).apply {
+                background = box("#33000000", "#26FFFFFF")
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                clipToOutline = true
+            }
+            addView(strip, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
             counts[key] = count
-            strips[key] = strip to pics
-            layoutParams = LinearLayout.LayoutParams(-1, dp(height)).apply { topMargin = dp(12) }
+            strips[key] = strip to 1
             setOnClickListener { openGroup(title, key) }
         }
 
@@ -143,7 +173,8 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     })
 
     val left = column()
-    left.addView(tile("🎞️", "MOVIES", "MOVIES", "#3A2A0C", "#B7862B", 270, 1))
+    left.addView(tile(HomeIcon(activity, "🎞️"), 80, "MOVIES", "MOVIES", "#3A2A0C", "#B7862B", true),
+        LinearLayout.LayoutParams(-1, dp(300)).apply { topMargin = dp(12) })
     left.addView(column().apply {
         setPadding(dp(14), dp(12), dp(14), dp(12))
         background = box("#1A222D")
@@ -152,12 +183,33 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         setOnClickListener { go("PRIVATE") }
     }, LinearLayout.LayoutParams(-1, dp(140)).apply { topMargin = dp(12) })
     val right = column()
-    right.addView(tile("⬇️", "DOWNLOADS", "DOWNLOADS", "#08323A", "#1FB6C9", 180, 1))
-    right.addView(tile("💬", "SOCIAL MEDIA", "SOCIAL", "#24143D", "#8B5CF6", 230, 3))
+    right.addView(tile(HomeIcon(activity, "⬇️"), 64, "DOWNLOADS", "DOWNLOADS", "#08323A", "#1FB6C9", true),
+        LinearLayout.LayoutParams(-1, dp(452)).apply { topMargin = dp(12) })
     body.addView(LinearLayout(activity).apply {
         addView(left, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
         addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
     })
+    val social = column()
+    body.addView(social, wide(0))
+    fun fillSocial(videos: List<HomeVideo>) {
+        social.removeAllViews()
+        counts.keys.removeAll { it.startsWith("APP:") }
+        strips.keys.removeAll { it.startsWith("APP:") }
+        APPS.filter { app -> videos.any { inGroup(it, "APP:" + app.first) } }.chunked(2).forEach { pair ->
+            val row = LinearLayout(activity)
+            pair.forEachIndexed { i, (id, name, pkg) ->
+                val icon: View = try {
+                    ImageView(activity).apply { setImageDrawable(activity.packageManager.getApplicationIcon(pkg)) }
+                } catch (_: Exception) {
+                    label("▶", 22f)
+                }
+                row.addView(tile(icon, 36, name, "APP:$id", "#24143D", "#8B5CF6", false),
+                    LinearLayout.LayoutParams(0, dp(200), 1f).apply { if (i == 0) rightMargin = dp(6) else leftMargin = dp(6) })
+            }
+            if (pair.size == 1) row.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(6) })
+            social.addView(row, wide())
+        }
+    }
     body.addView(label("SCREEN RECORDS", 16f).apply {
         setPadding(dp(16), dp(24), dp(16), dp(4))
     }.let { head ->
@@ -195,6 +247,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         val videos = homeVideos(activity)
         activity.runOnUiThread {
             all = videos
+            fillSocial(videos)
             counts.forEach { (key, view) -> view.text = "${videos.count { inGroup(it, key) }} Videos" }
             fillStrips(activity, strips, { key -> videos.filter { inGroup(it, key) }.map { it.uri to it.ms } },
                 videos.filter { inGroup(it, "SOCIAL") }.map { "${it.path} ${it.name}".lowercase() }) { play(it) }
