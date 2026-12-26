@@ -345,7 +345,7 @@ class MainActivity : Activity() {
             adapter = listAdapter
             setOnItemClickListener { _, _, position, _ ->
                 if (showingFolders()) {
-                    activeFolder = folderRows[position].name
+                    showFolderPosters(this@MainActivity, folderRows[position].name, folderRows[position].items.map { it.uri to it.name }) { openingPlayer = true }
                     refreshLists()
                 } else {
                     val chosen = videoRows[position]

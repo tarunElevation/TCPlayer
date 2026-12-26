@@ -89,9 +89,7 @@ fun showPlaylist(activity: Activity, onOpen: () -> Unit) {
     val all = mutableListOf<Pair<Uri, String>>()
     val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
     try {
-        activity.contentResolver.query(base,
-            arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME), null, null,
-            "${MediaStore.Video.Media.DATE_ADDED} DESC")?.use { c ->
+        activity.contentResolver.query(base, arrayOf("_id", "_display_name"), null, null, "date_added DESC")?.use { c ->
             while (c.moveToNext()) {
                 val uri = ContentUris.withAppendedId(base, c.getLong(0))
                 if (uri.toString() !in hidden) all.add(uri to (c.getString(1) ?: "Video"))
@@ -99,21 +97,15 @@ fun showPlaylist(activity: Activity, onOpen: () -> Unit) {
         }
     } catch (_: Exception) {
     }
-    val mine = all.filter { it.first.toString() in saved }
-    fun dialog() = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-    dialog().setTitle("Playlist (${mine.size})")
-        .setItems(mine.map { it.second }.toTypedArray()) { _, i ->
-            onOpen()
-            activity.startActivity(Intent(activity, PlayerActivity::class.java).setData(mine[i].first))
-        }
-        .setPositiveButton("Add / Remove") { _, _ ->
-            val ticks = all.map { it.first.toString() in saved }.toBooleanArray()
-            dialog().setTitle("Videos चुनें")
-                .setMultiChoiceItems(all.map { it.second }.toTypedArray(), ticks) { _, i, on -> ticks[i] = on }
-                .setPositiveButton("Save") { _, _ ->
-                    val chosen = all.filterIndexed { i, _ -> ticks[i] }.map { it.first.toString() }.toSet()
-                    prefs.edit().putStringSet("playlist", chosen).apply()
-                }.show()
-        }
-        .setNegativeButton("Close", null).show()
+    val edit: () -> Unit = {
+        val ticks = all.map { it.first.toString() in saved }.toBooleanArray()
+        AlertDialog.Builder(activity).setTitle("Videos चुनें")
+            .setMultiChoiceItems(all.map { it.second }.toTypedArray(), ticks) { _, i, on -> ticks[i] = on }
+            .setPositiveButton("Save") { _, _ ->
+                prefs.edit().putStringSet("playlist",
+                    all.filterIndexed { i, _ -> ticks[i] }.map { it.first.toString() }.toSet()).apply()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+    showFolderPosters(activity, "Playlist", all.filter { it.first.toString() in saved }, "＋ Add / Remove" to edit, onOpen)
 }

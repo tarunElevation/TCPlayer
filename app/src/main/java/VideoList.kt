@@ -34,7 +34,7 @@ private fun cleanTitle(file: String): Pair<String, String> {
     return tidy(name) to ""
 }
 
-fun showVideoList(activity: Activity, title: String, videos: List<Triple<Uri, String, Long>>, onOpen: () -> Unit) {
+fun showVideoList(activity: Activity, title: String, videos: List<Triple<Uri, String, Long>>, onOpen: () -> Unit, extra: Pair<String, () -> Unit>? = null) {
     fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
     fun label(s: String, size: Float, color: String = "#FFFFFF") = TextView(activity).apply {
         text = s
@@ -125,6 +125,20 @@ fun showVideoList(activity: Activity, title: String, videos: List<Triple<Uri, St
             setOnItemClickListener { _, _, i, _ -> open(videos[i].first, false) }
         }, LinearLayout.LayoutParams(-1, 0, 1f))
     }
+    extra?.let { (s, run) -> page.addView(label(s, 17f, "#E8C47A").apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(18)); setOnClickListener { dialog.dismiss(); run() } }) }
     dialog.setContentView(page)
     dialog.show()
+}
+
+fun showFolderPosters(activity: Activity, title: String, items: List<Pair<Uri, String>>,
+    extra: Pair<String, () -> Unit>? = null, onOpen: () -> Unit) {
+    val base = android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+    val times = HashMap<Uri, Long>()
+    try {
+        activity.contentResolver.query(base, arrayOf("_id", "duration"), null, null, null)?.use { c ->
+            while (c.moveToNext()) times[android.content.ContentUris.withAppendedId(base, c.getLong(0))] = c.getLong(1)
+        }
+    } catch (_: Exception) {
+    }
+    showVideoList(activity, title, items.map { Triple(it.first, it.second, times[it.first] ?: 0L) }, onOpen, extra)
 }
