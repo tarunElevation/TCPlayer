@@ -1,0 +1,223 @@
+package com.tarunchauhan.tcplayer
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+
+class SettingsActivity : Activity() {
+    private val prefs by lazy { getSharedPreferences("mxtc_player", MODE_PRIVATE) }
+    private val sections = mutableListOf<Triple<String, TextView, LinearLayout>>()
+    private lateinit var body: LinearLayout
+    private var changed = false
+    private var dark = true
+    private val accent = Color.parseColor("#8B5CF6")
+    private val gold = Color.parseColor("#D4A437")
+    private val muted = Color.parseColor("#8E8E93")
+    private val bg get() = Color.parseColor(if (dark) "#000000" else "#F2F2F7")
+    private val cardColor get() = Color.parseColor(if (dark) "#17171A" else "#FFFFFF")
+    private val fg get() = Color.parseColor(if (dark) "#F5F5F7" else "#111113")
+    private val line get() = Color.parseColor(if (dark) "#2A2A2E" else "#E5E5EA")
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun round(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+    private fun text(s: String, size: Float, c: Int) = TextView(this).apply { text = s; textSize = size; setTextColor(c) }
+
+    override fun onCreate(state: Bundle?) {
+        val mode = getSharedPreferences("mxtc_player", MODE_PRIVATE).getInt("theme", 0)
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        dark = mode == 2 || (mode == 0 && night)
+        setTheme(if (dark) android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar)
+        super.onCreate(state)
+        changed = state?.getBoolean("changed") ?: false
+        report(RESULT_OK)
+
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(text("‹", 30f, gold).apply {
+            gravity = Gravity.CENTER; contentDescription = "Back"; setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(dp(48), dp(56)))
+        top.addView(text("Settings", 22f, fg))
+        root.addView(top)
+
+        val search = EditText(this).apply {
+            hint = "Search settings"; textSize = 15f; setSingleLine()
+            setTextColor(fg); setHintTextColor(muted)
+            background = round(cardColor, 24); setPadding(dp(20), 0, dp(20), 0)
+        }
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(dp(16), 0, dp(16), 0) })
+
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), dp(24)) }
+        root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        build()
+
+        search.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) = filter(s.toString().trim())
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+
+        setContentView(root)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            insets
+        }
+    }
+
+    private fun build() {
+        section("PLAYBACK & GESTURES")
+        val seeks = listOf(5000L, 10000L, 15000L, 30000L)
+        pills("Double-Tap Seek", listOf("5s", "10s", "15s", "30s"), seeks.indexOf(prefs.getLong("seek_step", 10000L))) {
+            prefs.edit().putLong("seek_step", seeks[it]).apply()
+        }
+        val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        pills("Default Playback Speed", listOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x"), speeds.indexOf(prefs.getFloat("default_speed", 1f))) {
+            prefs.edit().putFloat("default_speed", speeds[it]).apply()
+        }
+
+        section("SMART CONTENT FILTER")
+        toggle("Blur Sensitive Visuals", "On-device; a scene may show briefly first", "auto_blur")
+        toggle("Mute Words from Subtitles", "Needs subtitles turned on", "mute_bad_words")
+        toggle("Mute Words from Audio", "Downloads about 90 MB on first use", "speech_mute")
+
+        section("APPEARANCE")
+        pills("Theme Mode", listOf("Auto", "Light", "Dark"), prefs.getInt("theme", 0)) {
+            prefs.edit().putInt("theme", it).apply()
+            changed = true
+            recreate()
+        }
+        pills("Library Layout", listOf("List", "Grid", "Large"), prefs.getInt("home_layout", 0)) {
+            prefs.edit().putInt("home_layout", it).apply()
+            changed = true
+            report(RESULT_OK)
+        }
+
+        section("APP & SHARING")
+        row("Share App", "Download link or APK") { report(2); finish() }
+        row("Check for Update", "Version ${BuildConfig.VERSION_NAME}") { report(1); finish() }
+        row("About", "MXTc Player") {
+            AlertDialog.Builder(this).setTitle("About MXTc Player")
+                .setMessage("Version ${BuildConfig.VERSION_NAME}\nBuilt by Tarun Chauhan")
+                .setPositiveButton("OK", null).show()
+        }
+    }
+
+    private fun report(code: Int) = setResult(code, Intent().putExtra("changed", changed))
+
+    override fun onSaveInstanceState(out: Bundle) {
+        out.putBoolean("changed", changed)
+        super.onSaveInstanceState(out)
+    }
+
+    private fun section(name: String) {
+        val head = text(name, 12f, muted).apply { setPadding(dp(12), dp(24), 0, dp(8)) }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = round(cardColor, 22); clipToOutline = true
+            showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+            dividerDrawable = GradientDrawable().apply { setColor(line); setSize(0, dp(1)) }
+        }
+        body.addView(head)
+        body.addView(card)
+        sections.add(Triple(name, head, card))
+    }
+
+    private fun base(title: String) = LinearLayout(this).apply {
+        tag = title
+        minimumHeight = dp(56)
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(18), dp(8), dp(18), dp(8))
+        sections.last().third.addView(this)
+    }
+
+    private fun texts(title: String, sub: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(text(title, 16f, fg))
+        addView(text(sub, 12f, muted))
+    }
+
+    private fun ripple(v: View) {
+        val t = TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, t, true)
+        v.setBackgroundResource(t.resourceId)
+        v.setPadding(dp(18), dp(8), dp(18), dp(8))
+    }
+
+    private fun row(title: String, sub: String, run: () -> Unit) {
+        base(title).apply {
+            addView(texts(title, sub))
+            ripple(this)
+            setOnClickListener { run() }
+        }
+    }
+
+    private fun toggle(title: String, sub: String, key: String) {
+        val sw = Switch(this).apply {
+            isChecked = prefs.getBoolean(key, false)
+            isClickable = false
+            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, Color.WHITE))
+            trackTintList = ColorStateList(states, intArrayOf(accent, muted))
+        }
+        base(title).apply {
+            addView(texts(title, sub), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(sw)
+            ripple(this)
+            setOnClickListener {
+                sw.toggle()
+                prefs.edit().putBoolean(key, sw.isChecked).apply()
+            }
+        }
+    }
+
+    private fun pills(title: String, names: List<String>, selected: Int, pick: (Int) -> Unit) {
+        val box = base(title).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.START }
+        box.addView(text(title, 16f, fg))
+        val bar = LinearLayout(this).apply { background = round(line, 20); setPadding(dp(3), dp(3), dp(3), dp(3)) }
+        val chips = names.map { text(it, 12f, fg).apply { gravity = Gravity.CENTER } }
+        fun paint(n: Int) = chips.forEachIndexed { i, c ->
+            c.background = if (i == n) round(accent, 18) else null
+            c.setTextColor(if (i == n) Color.WHITE else fg)
+        }
+        chips.forEachIndexed { i, c ->
+            c.setOnClickListener { paint(i); pick(i) }
+            bar.addView(c, LinearLayout.LayoutParams(0, dp(40), 1f))
+        }
+        paint(selected)
+        box.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+    }
+
+    private fun filter(q: String) {
+        sections.forEach { (name, head, card) ->
+            var any = false
+            for (i in 0 until card.childCount) {
+                val r = card.getChildAt(i)
+                val show = name.contains(q, true) || r.tag.toString().contains(q, true)
+                r.visibility = if (show) View.VISIBLE else View.GONE
+                any = any || show
+            }
+            head.visibility = if (any) View.VISIBLE else View.GONE
+            card.visibility = head.visibility
+        }
+    }
+}

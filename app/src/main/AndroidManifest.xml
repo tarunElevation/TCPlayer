@@ -34,5 +34,6 @@
                 android:resource="@xml/provider_paths"/>
         </provider>
         <service android:name=".PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback"><intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter></service>
+        <activity android:name=".SettingsActivity" android:exported="false" />
     </application>
 </manifest>
