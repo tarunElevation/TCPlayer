@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       KEY_PASS: ${{ secrets.KEY_PASS }}
+
     steps:
       - uses: actions/checkout@v4
 
@@ -28,13 +29,26 @@ jobs:
       - name: Configure signing
         run: echo "${{ secrets.KEYSTORE }}" | base64 -d > app/release.jks
 
-      - name: Build APK
-        run: gradle assembleRelease
+      - name: Build Debug Test APK
+        run: |
+          sed -i "s/applicationId 'com.tarunchauhan.tcplayer'/&\n        applicationIdSuffix '.test'/" app/build.gradle
+          gradle assembleDebug
 
-      - name: Upload APK Artifact
+      - name: Upload Debug Test APK
         uses: actions/upload-artifact@v4
         with:
-          name: TCPlayer-APK
+          name: TCPlayer-Test-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build Signed Release APK
+        run: gradle assembleRelease
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TCPlayer-Release-APK
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -45,4 +59,4 @@ jobs:
         run: |
           gh release create "v$GITHUB_RUN_NUMBER" app/build/outputs/apk/release/app-release.apk \
             --title "MXTc Player 1.$GITHUB_RUN_NUMBER" \
-            --notes "TCPlayer APK Release"
+            --notes "MX TC Player Release APK"
