@@ -17,7 +17,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val box = svg("M22 0H204Q226 0 226 22V46Q226 68 248 68H336Q358 68 358 90V178Q358 200 336 200H22Q0 200 0 178V22Q0 0 22 0Z")
+    private val box = svg("M22 0H204Q226 0 226 22V46Q226 68 248 68H336Q358 68 358 90V154Q358 176 336 176H22Q0 176 0 154V22Q0 0 22 0Z")
     private val searchBox = svg("M256 0H276Q294 0 294 18V38Q294 56 276 56H256Q238 56 238 38V18Q238 0 256 0Z")
     private val shareBox = svg("M302 76H318Q334 76 334 92V108Q334 124 318 124H302Q286 124 286 108V92Q286 76 302 76Z")
     private val doodles = svg("M8 8L22 16L8 24Z M40 12h18v14H40z M40 16h18 M45 12l-3 4 M53 12l-3 4 " +
@@ -46,7 +46,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         searchButton.measure(exact(56 * s), exact(56 * s))
         settingsButton.measure(exact(56 * s), exact(56 * s))
         shareButton.measure(exact(48 * s), exact(48 * s))
-        setMeasuredDimension(w, (202 * s).toInt())
+        setMeasuredDimension(w, (178 * s).toInt())
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -109,18 +109,18 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
 
         p.style = Paint.Style.FILL
         p.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
-        p.textSize = 32f
+        p.textSize = 28f
         val xt = 24f + p.measureText("M") + 5f
         val cx = xt + p.measureText("XT") / 2
         p.color = Color.parseColor("#4C1D95")
-        ring(c, cx, 100f, 20f)
+        ring(c, cx, 100f, 17.5f)
         p.style = Paint.Style.STROKE
         p.strokeWidth = 1.6f
         p.color = Color.parseColor("#D9A04A")
-        ring(c, cx, 100f, 13f)
+        ring(c, cx, 100f, 11.4f)
         c.save()
         c.translate(cx, 100f)
-        c.scale(0.7f, 0.7f)
+        c.scale(0.61f, 0.61f)
         c.translate(-28f, -100f)
         paint(c, play, "#D9A04A", null)
         c.restore()
@@ -143,14 +143,26 @@ private fun drawGear(c: Canvas, p: Paint) {
     p.strokeWidth = 1.5f
     p.color = Color.parseColor("#8B5CF6")
     c.drawPath(box, p)
-    p.strokeWidth = 2.6f
-    p.color = Color.WHITE
-    c.drawCircle(330f, 28f, 8f, p)
-    c.drawCircle(330f, 28f, 2.5f, p)
-    for (i in 0..7) {
-        val r = Math.toRadians(i * 45.0)
-        val x = Math.cos(r).toFloat()
-        val y = Math.sin(r).toFloat()
-        c.drawLine(330f + 9f * x, 28f + 9f * y, 330f + 13f * x, 28f + 13f * y, p)
+
+    val gear = Path()
+    val steps = listOf(-17.0 to 11f, -9.0 to 15f, 9.0 to 15f, 17.0 to 11f)
+    for (i in 0..7) steps.forEachIndexed { j, (offset, radius) ->
+        val a = Math.toRadians(i * 45.0 + offset)
+        val x = 330f + radius * Math.cos(a).toFloat()
+        val y = 28f + radius * Math.sin(a).toFloat()
+        if (i == 0 && j == 0) gear.moveTo(x, y) else gear.lineTo(x, y)
     }
+    gear.close()
+    gear.addCircle(330f, 28f, 4.8f, Path.Direction.CW)
+    gear.fillType = Path.FillType.EVEN_ODD
+    p.style = Paint.Style.FILL
+    p.color = Color.WHITE
+    p.shader = android.graphics.LinearGradient(319f, 15f, 341f, 41f,
+        Color.parseColor("#FFFFFF"), Color.parseColor("#8E8E93"), android.graphics.Shader.TileMode.CLAMP)
+    c.drawPath(gear, p)
+    p.shader = null
+    p.style = Paint.Style.STROKE
+    p.strokeWidth = 1.2f
+    p.color = Color.parseColor("#B8B8BF")
+    c.drawCircle(330f, 28f, 7.4f, p)
 }
