@@ -546,6 +546,10 @@ class PlayerActivity : Activity() {
         val exo = ExoPlayer.Builder(this).setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)).build()
         player = exo
         playerView.player = exo
+        applyBoost(exo.audioSessionId)
+        exo.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = applyBoost(audioSessionId)
+        })
         val lang = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val audioLang = lang.getString("audio_lang", null)
         val subLang = lang.getString("sub_lang", null)
@@ -709,6 +713,46 @@ class PlayerActivity : Activity() {
         return builder.build()
     }
 
+    private var loud: android.media.audiofx.LoudnessEnhancer? = null
+    private var night: android.media.audiofx.DynamicsProcessing? = null
+
+    private fun releaseBoost() {
+        loud?.release(); loud = null
+        night?.release(); night = null
+    }
+
+    private fun applyBoost(session: Int) {
+        releaseBoost()
+        if (session == 0) return
+        val p = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        try {
+            val gain = p.getInt("audio_boost", 0)
+            if (gain > 0) loud = android.media.audiofx.LoudnessEnhancer(session).apply { setTargetGain(gain); enabled = true }
+            if (Build.VERSION.SDK_INT >= 28 && p.getBoolean("night_mode", false)) {
+                val cfg = android.media.audiofx.DynamicsProcessing.Config.Builder(
+                    android.media.audiofx.DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                    2, false, 0, true, 1, false, 0, false).build()
+                val fx = android.media.audiofx.DynamicsProcessing(0, session, cfg)
+                val band = fx.getMbcBandByChannelIndex(0, 0)
+                band.isEnabled = true
+                band.cutoffFrequency = 20000f
+                band.attackTime = 5f
+                band.releaseTime = 100f
+                band.ratio = 4f
+                band.threshold = -30f
+                band.kneeWidth = 6f
+                band.noiseGateThreshold = -90f
+                band.expanderRatio = 1f
+                band.postGain = 8f
+                fx.setMbcBandAllChannelsTo(0, band)
+                fx.enabled = true
+                night = fx
+            }
+        } catch (_: Exception) {
+            showHud("AUDIO EFFECT NOT SUPPORTED")
+        }
+    }
+
     private fun applySubtitleStyle() {
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val size = prefs.getFloat("subtitle_size", 22f)
@@ -717,7 +761,7 @@ class PlayerActivity : Activity() {
         val position = prefs.getFloat("subtitle_position", 0.08f)
         playerView.subtitleView?.apply {
             setStyle(CaptionStyleCompat(foreground, background, Color.TRANSPARENT,
-                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, Typeface.DEFAULT))
+                if (prefs.getBoolean("subtitle_outline", true)) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE, Color.BLACK, Typeface.DEFAULT))
             setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, size)
             setBottomPaddingFraction(position)
         }
@@ -1188,6 +1232,7 @@ class PlayerActivity : Activity() {
     private fun releasePlayer() {
         saveProgress()
         releaseAudioEffects()
+        releaseBoost()
         player?.release()
         player = null
     }

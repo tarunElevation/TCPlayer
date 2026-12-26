@@ -110,6 +110,17 @@ class SettingsActivity : Activity() {
         language("Preferred Audio Language", "audio_lang")
         language("Preferred Subtitle Language", "sub_lang")
 
+        val sizes = listOf(16f, 22f, 28f)
+        pills("Subtitle Size", listOf("Small", "Medium", "Large"), sizes.indexOf(prefs.getFloat("subtitle_size", 22f))) {
+            prefs.edit().putFloat("subtitle_size", sizes[it]).apply()
+        }
+        toggle("Subtitle Outline", "Black border around text", "subtitle_outline", true)
+        val gains = listOf(0, 600, 1200)
+        pills("Audio Boost", listOf("Off", "+6 dB", "+12 dB"), gains.indexOf(prefs.getInt("audio_boost", 0))) {
+            prefs.edit().putInt("audio_boost", gains[it]).apply()
+        }
+        toggle("Night Mode", "Softer loud sounds (Android 9+)", "night_mode")
+
         section("SMART CONTENT FILTER")
         toggle("Blur Sensitive Visuals", "On-device; a scene may show briefly first", "auto_blur")
         toggle("Mute Words from Subtitles", "Needs subtitles turned on", "mute_bad_words")
