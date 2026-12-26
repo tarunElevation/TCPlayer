@@ -53,10 +53,10 @@ fun myCameraCard(activity: Activity, onOpen: () -> Unit): View {
         setPadding(dp(14), dp(14), dp(14), dp(14))
         background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#0F766E"), Color.parseColor("#6D28D9"), Color.parseColor("#E11D48"))
+            intArrayOf(Color.parseColor("#14B8A6"), Color.parseColor("#8B5CF6"), Color.parseColor("#FB7185"))
         ).apply { cornerRadius = dp(22).toFloat() }
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(8), dp(12), 0) }
-        addView(title)
+        addView(HomeIcon(activity, "CAM"), LinearLayout.LayoutParams(dp(60), dp(60)).apply { gravity = android.view.Gravity.END }); addView(title)
         addView(HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
             setPadding(0, dp(10), 0, 0)
