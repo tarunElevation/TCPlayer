@@ -42,6 +42,7 @@ class SettingsActivity : Activity() {
         dark = mode == 2 || (mode == 0 && night)
         setTheme(if (dark) android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar)
         super.onCreate(state)
+        applyPrivacy()
         changed = state?.getBoolean("changed") ?: false
         report(RESULT_OK)
 
@@ -103,10 +104,20 @@ class SettingsActivity : Activity() {
         slider("Brightness Swipe Sensitivity", "sens_brightness")
         slider("Volume Swipe Sensitivity", "sens_volume")
 
+        toggle("Swipe Gestures", "Brightness and volume swipes", "swipe_on", true)
+
+        section("AUDIO & SUBTITLES")
+        language("Preferred Audio Language", "audio_lang")
+        language("Preferred Subtitle Language", "sub_lang")
+
         section("SMART CONTENT FILTER")
         toggle("Blur Sensitive Visuals", "On-device; a scene may show briefly first", "auto_blur")
         toggle("Mute Words from Subtitles", "Needs subtitles turned on", "mute_bad_words")
         toggle("Mute Words from Audio", "Downloads about 90 MB on first use", "speech_mute")
+
+        section("PRIVACY & SECURITY")
+        toggle("Block Screenshots", "Also blocks screen recording", "block_capture")
+        toggle("Hide in Recents", "Hide app preview (Android 13+)", "hide_recents")
 
         section("APPEARANCE")
         pills("Theme Mode", listOf("Auto", "Light", "Dark"), prefs.getInt("theme", 0)) {
@@ -122,6 +133,12 @@ class SettingsActivity : Activity() {
 
         section("APP & SHARING")
         row("Share App", "Download link or APK") { report(2); finish() }
+        row("Codec Info", "Video decoders on this phone") { codecInfo() }
+        val used = cacheDir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+        row("Clear Cache", android.text.format.Formatter.formatShortFileSize(this, used)) {
+            cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            recreate()
+        }
         row("Check for Update", "Version ${BuildConfig.VERSION_NAME}") { report(1); finish() }
         row("About", "MXTc Player") {
             AlertDialog.Builder(this).setTitle("About MXTc Player")
@@ -129,6 +146,27 @@ class SettingsActivity : Activity() {
                 .setPositiveButton("OK", null).show()
         }
     }
+
+    private fun language(title: String, key: String) {
+        val codes = listOf(null, "hi", "en")
+        val idx = codes.indexOf(prefs.getString(key, null)).coerceAtLeast(0)
+        pills(title, listOf("Auto", "Hindi", "English"), idx) {
+            prefs.edit().putString(key, codes[it]).apply()
+        }
+    }
+
+    private fun codecInfo() {
+        val list = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
+            .filter { c -> !c.isEncoder && c.supportedTypes.any { it.startsWith("video/") } }
+            .joinToString("\n") { c ->
+                val kind = if (android.os.Build.VERSION.SDK_INT < 29) "" else if (c.isHardwareAccelerated) "HW  " else "SW  "
+                kind + c.name
+            }
+        AlertDialog.Builder(this).setTitle("Video Decoders").setMessage(list).setPositiveButton("OK", null).show()
+    }
+
+    override fun onResume() { super.onResume(); applyPrivacy() }
+    override fun onPause() { applyPrivacy(); super.onPause() }
 
     private fun report(code: Int) = setResult(code, Intent().putExtra("changed", changed))
 
@@ -251,4 +289,11 @@ class SettingsActivity : Activity() {
             card.visibility = head.visibility
         }
     }
+}
+
+fun Activity.applyPrivacy() {
+    val p = getSharedPreferences("mxtc_player", Activity.MODE_PRIVATE)
+    val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+    if (p.getBoolean("block_capture", false)) window.addFlags(secure) else window.clearFlags(secure)
+    if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!p.getBoolean("hide_recents", false))
 }

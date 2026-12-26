@@ -546,6 +546,12 @@ class PlayerActivity : Activity() {
         val exo = ExoPlayer.Builder(this).setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)).build()
         player = exo
         playerView.player = exo
+        val lang = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        val audioLang = lang.getString("audio_lang", null)
+        val subLang = lang.getString("sub_lang", null)
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguage(audioLang)
+            .setPreferredTextLanguage(subLang).build()
         applySpeed(exo, speeds[speedIndex])
         exo.setMediaItem(buildMediaItem(videoUri!!, subtitleUri))
         applySubtitleStyle()
@@ -990,6 +996,7 @@ class PlayerActivity : Activity() {
         var startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
         val sensPrefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val volSens = sensPrefs.getFloat("sens_volume", 1f)
+        val swipeOn = sensPrefs.getBoolean("swipe_on", true)
         val brightSens = sensPrefs.getFloat("sens_brightness", 1f)
         var screenBrightness = window.attributes.screenBrightness.let { if (it < 0f) 0.5f else it }
 
@@ -1037,7 +1044,7 @@ class PlayerActivity : Activity() {
                 if (isTouchLocked) return false
                 val h = playerView.height.coerceAtLeast(1).toFloat()
                 val w = playerView.width.coerceAtLeast(1).toFloat()
-                if (abs(distanceY) > abs(distanceX) * 1.35f) {
+                if (swipeOn && abs(distanceY) > abs(distanceX) * 1.35f) {
                     val deltaNorm = distanceY / h
                     if (e2.x >= w * 0.5f) {
                         startVol = (startVol + deltaNorm * maxVol * volSens).coerceIn(0f, maxVol.toFloat())
@@ -1187,11 +1194,13 @@ class PlayerActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        applyPrivacy()
         if (player == null && videoUri != null && ::playerView.isInitialized) initPlayer()
     }
 
     override fun onPause() {
         super.onPause()
+        applyPrivacy()
         saveProgress()
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode
         if (!inPip) player?.pause()

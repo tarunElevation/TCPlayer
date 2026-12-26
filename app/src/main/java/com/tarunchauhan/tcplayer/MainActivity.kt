@@ -537,11 +537,13 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        applyPrivacy()
         super.onStop()
         if (activeCategory == "PRIVATE" && !openingPlayer) showCategory("ALL")
     }
 
     override fun onResume() {
+        applyPrivacy()
         super.onResume()
         openingPlayer = false
         if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
