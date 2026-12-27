@@ -93,6 +93,8 @@ class PlayerActivity : Activity() {
     private var zoomScale = 1.0f
     private var sleepAtMs = 0L
     private var activeDialog: AlertDialog? = null
+    private var moreToolsPanel: View? = null
+    private var moreToolsOpen = false
 
     private val ui = Handler(Looper.getMainLooper())
     private val hideHudRunnable = Runnable { hudBadge?.visibility = View.GONE }
@@ -446,13 +448,13 @@ class PlayerActivity : Activity() {
 
         controlDock.addView(android.widget.Space(this), LinearLayout.LayoutParams(1, 0, 1f))
         val mid = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        fun midLp() = LinearLayout.LayoutParams(dp(76), dp(76)).apply { setMargins(dp(14), 0, dp(14), 0) }
-        mid.addView(icon(R.drawable.pl_prev, "Previous", 14) { playStep(-1) }, midLp())
+        fun midLp(size: Int) = LinearLayout.LayoutParams(dp(size), dp(size)).apply { setMargins(dp(12), 0, dp(12), 0) }
+        mid.addView(makeAmoledButton("−10s") { seekRelative(-10000L) }, midLp(54))
         playBtn = icon(R.drawable.pl_pause, "Play or pause", 10) {
             player?.let { if (it.isPlaying) it.pause() else it.play() }
         }
-        mid.addView(playBtn, midLp())
-        mid.addView(icon(R.drawable.pl_next, "Next", 14) { playStep(1) }, midLp())
+        mid.addView(playBtn, midLp(68))
+        mid.addView(makeAmoledButton("+10s") { seekRelative(10000L) }, midLp(54))
         controlDock.addView(mid)
         controlDock.addView(android.widget.Space(this), LinearLayout.LayoutParams(1, 0, 1f))
 
@@ -524,53 +526,181 @@ class PlayerActivity : Activity() {
     }
 
     private fun showMoreMenu() {
-        val options = listOf(
-            "AUDIO & SUBTITLES" to { showAudioSubtitleDialog() },
-            "SUBTITLE STYLE" to { openSubtitleStyleDialog() },
-            "EQUALIZER" to { openAudioEffectsDialog() },
-            "PICTURE IN PICTURE" to { enterPiP() },
-            "PLAYBACK SPEED  •  ${speeds[speedIndex]}×" to { showPlaybackSpeedDialog() },
-            "A–B LOOP" to { toggleAbLoop() },
-            "FIT / ZOOM" to { cycleResize() },
-            "ROTATE SCREEN" to { toggleOrientation() },
-            "TAKE SNAPSHOT" to { takeSnapshot() },
-            "SLEEP TIMER" to { openSleepDialog() },
-            "SEEK BACK  •  ${seekStepMs / 1000}s" to { seekRelative(-seekStepMs) },
-            "SEEK FORWARD  •  ${seekStepMs / 1000}s" to { seekRelative(seekStepMs) },
-            "TOUCH LOCK" to { toggleTouchLock(true) },
-            "BOOKMARK" to {
-                val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
-                val key = "bookmark_$uriKey"
-                val saved = !prefs.getBoolean(key, false)
-                prefs.edit().putBoolean(key, saved).apply()
-                itBookmarkUpdate(saved)
-            },
-            "ASPECT RATIO" to { cycleAspectRatio() }
-        )
-        var dialog: AlertDialog? = null
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-        }
-        options.chunked(2).forEach { pair ->
-            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            pair.forEach { (name, action) ->
-                val button = makeAmoledButton(name) {
-                    dialog?.dismiss()
-                    action()
-                }
-                line.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    setMargins(dp(4), dp(4), dp(4), dp(4))
-                })
+        if (moreToolsOpen) return
+        val wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val panel = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F20A0D12"))
+                cornerRadii = floatArrayOf(dp(24).toFloat(),dp(24).toFloat(),dp(24).toFloat(),dp(24).toFloat(),dp(24).toFloat(),dp(24).toFloat(),dp(24).toFloat(),dp(24).toFloat())
+                setStroke(dp(1), Color.parseColor("#3AFFFFFF"))
             }
-            if (pair.size == 1) line.addView(View(this), LinearLayout.LayoutParams(0, dp(48), 1f))
-            panel.addView(line)
+            elevation = dp(24).toFloat()
+            alpha = 0f
+            isClickable = true
         }
-        val scroll = android.widget.ScrollView(this).apply { addView(panel) }
-        val builtDialog = AlertDialog.Builder(this).setTitle("MORE FEATURES").setView(scroll)
-            .setNegativeButton("CLOSE", null).create()
-        dialog = builtDialog
-        builtDialog.show()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(TextView(this).apply {
+            text = "More Tools"
+            textSize = 19f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        val close = TextView(this).apply {
+            text = "×"
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = pillBg("#252B32", 18, "#53616C")
+            contentDescription = "Close More Tools"
+            isClickable = true
+            setOnClickListener { closeMoreTools() }
+        }
+        header.addView(close, LinearLayout.LayoutParams(dp(44), dp(44)))
+        content.addView(header)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val groups = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun section(title: String, tools: List<Triple<String, String, () -> Unit>>) {
+            groups.addView(TextView(this).apply {
+                text = title.uppercase(Locale.ROOT)
+                textSize = 10.5f
+                letterSpacing = 0.12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#9AA9B2"))
+                setPadding(dp(3), dp(14), 0, dp(7))
+            })
+            tools.chunked(2).forEach { pair ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                pair.forEach { (glyph, titleText, action) ->
+                    val tile = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        background = pillBg("#171D23", 16, "#34434C")
+                        isClickable = true
+                        isFocusable = true
+                        setPadding(dp(6), dp(10), dp(6), dp(10))
+                        setOnClickListener {
+                            closeMoreTools()
+                            action()
+                        }
+                        addView(TextView(this@PlayerActivity).apply {
+                            text = glyph
+                            textSize = 21f
+                            gravity = Gravity.CENTER
+                            setTextColor(Color.parseColor("#D6B879"))
+                        })
+                        addView(TextView(this@PlayerActivity).apply {
+                            text = titleText
+                            textSize = 11f
+                            gravity = Gravity.CENTER
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.parseColor("#F2F5F6"))
+                            setPadding(0, dp(5), 0, 0)
+                        })
+                    }
+                    row.addView(tile, LinearLayout.LayoutParams(0, dp(76), 1f).apply {
+                        setMargins(dp(3), dp(3), dp(3), dp(3))
+                    })
+                }
+                if (pair.size == 1) row.addView(View(this@PlayerActivity), LinearLayout.LayoutParams(0, dp(76), 1f))
+                groups.addView(row)
+            }
+        }
+        section("Playback Controls", listOf(
+            Triple("1×", "${speeds[speedIndex]}x Speed", { cycleSpeed() }),
+            Triple("A↔B", if (loopA >= 0L) "Loop Active" else "A-B Loop", { toggleAbLoop() }),
+            Triple("▣", "Fit / Zoom", { cycleResize() }),
+            Triple("▭", "Aspect Ratio", { cycleAspectRatio() })
+        ))
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        val bookmarkKey = "bookmark_$uriKey"
+        section("Video Tools", listOf(
+            Triple("▧", "Take Screenshot", { takeSnapshot() }),
+            Triple("↻", "Rotate", { toggleOrientation() }),
+            Triple("★", if (prefs.getBoolean(bookmarkKey, false)) "Bookmarked" else "Bookmark", {
+                val saved = !prefs.getBoolean(bookmarkKey, false)
+                prefs.edit().putBoolean(bookmarkKey, saved).apply()
+                itBookmarkUpdate(saved)
+            })
+        ))
+        section("Utility", listOf(
+            Triple("◷", "Sleep Timer", { openSleepDialog() }),
+            Triple("−10", "Seek -10s", { seekRelative(-10000L) }),
+            Triple("+10", "Seek +10s", { seekRelative(10000L) })
+        ))
+        scroll.addView(groups)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        panel.addView(content, FrameLayout.LayoutParams(-1, -1))
+        panel.setOnClickListener { /* panel surface consumes taps; tiles handle their own clicks */ }
+
+        val outside = View(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener { closeMoreTools() }
+        }
+        root.addView(outside, FrameLayout.LayoutParams(-1, -1))
+        val panelParams = if (wide) {
+            FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.40f).toInt().coerceAtLeast(dp(300)), -1, Gravity.END).apply {
+                setMargins(dp(8), dp(8), dp(8), dp(8))
+            }
+        } else {
+            FrameLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.48f).toInt().coerceAtLeast(dp(320)), Gravity.BOTTOM).apply {
+                setMargins(dp(8), dp(8), dp(8), dp(8))
+            }
+        }
+        root.addView(panel, panelParams)
+        moreToolsPanel = panel
+        moreToolsOpen = true
+        controlDock.visibility = View.GONE
+        ui.removeCallbacks(hideControls)
+
+        val w = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val h = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        playerView.animate().cancel()
+        if (wide) {
+            playerView.animate().scaleX(0.58f).scaleY(0.82f)
+                .translationX(-w * 0.19f).translationY(0f).setDuration(320L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            panel.translationX = panelParams.width.toFloat() * 0.18f
+        } else {
+            playerView.animate().scaleX(0.92f).scaleY(0.48f)
+                .translationX(0f).translationY(-h * 0.25f).setDuration(320L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            panel.translationY = panelParams.height.toFloat() * 0.18f
+        }
+        panel.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(320L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    private fun closeMoreTools() {
+        if (!moreToolsOpen) return
+        moreToolsOpen = false
+        val panel = moreToolsPanel
+        playerView.animate().cancel()
+        playerView.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+            .setDuration(280L).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        panel?.animate()?.alpha(0f)?.setDuration(180L)?.withEndAction {
+            (panel.parent as? android.view.ViewGroup)?.removeView(panel)
+            moreToolsPanel = null
+        }?.start()
+        // Remove the transparent outside-tap layer immediately below the panel.
+        if (root.childCount >= 2) {
+            val outside = root.getChildAt(root.childCount - 2)
+            if (outside !== playerView && outside !== controlDock && outside !== panel) root.removeView(outside)
+        }
+        controlDock.visibility = View.VISIBLE
+        restartHideTimer()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (moreToolsOpen) closeMoreTools() else super.onBackPressed()
     }
 
     private fun cycleAspectRatio() {
@@ -638,6 +768,7 @@ class PlayerActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (moreToolsOpen) closeMoreTools()
         if (::controlDock.isInitialized) layoutDock()
     }
 
