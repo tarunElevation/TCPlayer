@@ -95,6 +95,7 @@ fun showBestScenes(activity: Activity, uri: Uri, player: () -> ExoPlayer?) {
                     else showList(activity, uri, scenes, player)
                 }
             }
+            Unit
         }
     }
     AlertDialog.Builder(activity).setTitle("BEST SCENES")
@@ -197,13 +198,18 @@ private fun showList(activity: Activity, uri: Uri, scenes: List<Int>, player: ()
             val detail = listOf(
                 "PLAY SCENE" to {
                     player()?.let { it.seekTo(scenes[i] * 1000L); it.play() }
+                    Unit
                 },
-                "SAVE 30-SECOND CLIP" to { saveClip(activity, uri, scenes[i] * 1000L) }
+                "SAVE 30-SECOND CLIP" to {
+                    saveClip(activity, uri, scenes[i] * 1000L)
+                    Unit
+                }
             )
             AlertDialog.Builder(activity).setTitle(name)
                 .setView(scenePanel(activity, detail))
                 .setNegativeButton("BACK") { _, _ -> showList(activity, uri, scenes, player) }
                 .show()
+            Unit
         }
     }
     AlertDialog.Builder(activity).setTitle("SELECT A SCENE")
