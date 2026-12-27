@@ -341,13 +341,15 @@ class PlayerActivity : Activity() {
             videoGroups.any { it.mediaTrackGroup == selectedGroup }
         }
         val actions = mutableListOf<Pair<String, () -> Unit>>()
-        actions.add("AUTO  ${if (!hasManualVideoOverride) "✓" else ""}" to {
-            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                .clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
-        })
+        if (tracks.size > 1) {
+            actions.add("AUTO  ${if (!hasManualVideoOverride) "✓" else ""}" to {
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
+            })
+        }
         tracks.forEach { (resolution, override, selected) ->
             val label = if (tracks.size == 1) "ORIGINAL  •  $resolution" else resolution
-            actions.add("$label  ${if (selected) "✓" else ""}" to {
+            actions.add("$label  ${if (selected || tracks.size == 1) "✓" else ""}" to {
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                     .setOverrideForType(override).build()
@@ -417,9 +419,10 @@ class PlayerActivity : Activity() {
             })
         }
         val scroll = android.widget.ScrollView(this).apply { addView(panel) }
-        dialog = AlertDialog.Builder(this).setTitle(title).setView(scroll)
+        val builtDialog = AlertDialog.Builder(this).setTitle(title).setView(scroll)
             .setNegativeButton("CLOSE", null).create()
-        dialog.show()
+        dialog = builtDialog
+        builtDialog.show()
     }
 
     private fun layoutDock() {
@@ -564,9 +567,10 @@ class PlayerActivity : Activity() {
             panel.addView(line)
         }
         val scroll = android.widget.ScrollView(this).apply { addView(panel) }
-        dialog = AlertDialog.Builder(this).setTitle("MORE FEATURES").setView(scroll)
+        val builtDialog = AlertDialog.Builder(this).setTitle("MORE FEATURES").setView(scroll)
             .setNegativeButton("CLOSE", null).create()
-        dialog.show()
+        dialog = builtDialog
+        builtDialog.show()
     }
 
     private fun cycleAspectRatio() {
