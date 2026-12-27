@@ -56,6 +56,7 @@ class MainActivity : Activity() {
     private var openingPlayer = false
     private var automaticUpdateCheckScheduled = false
     private var automaticUpdateCheckAttempted = false
+    private var pragyaPromoScheduled = false
 
     private var folderRows = listOf<FolderGroup>()
     private var videoRows = listOf<VideoItem>()
@@ -568,13 +569,17 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) scheduleAutomaticUpdateCheck()
+        if (hasFocus) {
+            scheduleAutomaticUpdateCheck()
+            schedulePragyaCallsPromotion()
+        }
     }
 
     override fun onResume() {
         applyPrivacy()
         super.onResume()
         scheduleAutomaticUpdateCheck()
+        schedulePragyaCallsPromotion()
         openingPlayer = false
         if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
             loadVideos()
@@ -582,8 +587,47 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
-        if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            loadVideos()
+        super.onRequestPermissionsResult(code, p, r)
+        getSharedPreferences("mxtc_player", MODE_PRIVATE).edit()
+            .putBoolean("media_permission_flow_done", true).apply()
+        if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) loadVideos()
+        // The optional app suggestion appears after the permission choice, never as a condition for access.
+        schedulePragyaCallsPromotion()
+    }
+
+    private fun schedulePragyaCallsPromotion() {
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        if (pragyaPromoScheduled || prefs.getBoolean("pragya_promo_shown", false)) return
+        val permissionFlowDone = prefs.getBoolean(
+            "media_permission_flow_done",
+            checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+        )
+        if (!permissionFlowDone) return
+
+        pragyaPromoScheduled = true
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            pragyaPromoScheduled = false
+            if (isFinishing || isDestroyed || !hasWindowFocus()) return@postDelayed
+            if (prefs.getBoolean("pragya_promo_shown", false)) return@postDelayed
+            prefs.edit().putBoolean("pragya_promo_shown", true).apply()
+            AlertDialog.Builder(this, if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert
+                else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle("Discover PragyaCalls")
+                .setMessage("Explore another app by our developer. PragyaCalls brings smart calling and call-safety features.")
+                .setPositiveButton("Download PragyaCalls APK") { _, _ ->
+                    openPragyaCallsDownload()
+                }
+                .setNegativeButton("Maybe Later", null)
+                .show()
+        }, 5000L)
+    }
+
+    private fun openPragyaCallsDownload() {
+        val apkUrl = "https://github.com/tarunElevation/PragyaCalls/releases/download/latest/PragyaCalls.apk"
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(this, "Could not open the PragyaCalls APK download page", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
