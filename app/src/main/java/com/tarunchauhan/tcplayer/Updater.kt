@@ -19,6 +19,7 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 private val updateHandler = Handler(Looper.getMainLooper())
+@Volatile private var updateCheckRunning = false
 
 private fun normalizeVersion(value: String): List<Int> {
     var v = value.trim().removePrefix("v").removePrefix("V")
@@ -40,8 +41,16 @@ private fun compareVersions(first: String, second: String): Int {
 private fun readableMB(bytes: Long): String =
     String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
 
-fun checkUpdate(activity: Activity) {
+fun checkUpdate(
+    activity: Activity,
+    showUpToDateToast: Boolean = false,
+    showErrors: Boolean = false
+) {
     if (activity.isFinishing || activity.isDestroyed) return
+    synchronized(updateHandler) {
+        if (updateCheckRunning) return
+        updateCheckRunning = true
+    }
 
     thread {
         var connection: HttpURLConnection? = null
@@ -66,10 +75,11 @@ fun checkUpdate(activity: Activity) {
             val latestVersion = latestTag.removePrefix("v").removePrefix("V")
             val currentVersion = BuildConfig.VERSION_NAME
 
+            if (latestVersion.isBlank()) throw Exception("Latest release has no version tag")
             if (compareVersions(latestVersion, currentVersion) <= 0) {
-                updateHandler.post {
+                if (showUpToDateToast) updateHandler.post {
                     if (!activity.isFinishing && !activity.isDestroyed) {
-                        Toast.makeText(activity, "MXTc Player is up to date.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, "MX TC Player is up to date.", Toast.LENGTH_SHORT).show()
                     }
                 }
                 return@thread
@@ -294,6 +304,17 @@ fun checkUpdate(activity: Activity) {
                                 if (!target.exists() || target.length() < 1024) {
                                     throw Exception("Download incomplete or invalid APK")
                                 }
+                                val archiveInfo = activity.packageManager.getPackageArchiveInfo(target.absolutePath, 0)
+                                    ?: throw Exception("Downloaded file is not a valid Android APK")
+                                if (archiveInfo.packageName != activity.packageName) {
+                                    throw Exception("This APK belongs to a different app")
+                                }
+                                val downloadedCode = if (Build.VERSION.SDK_INT >= 28) archiveInfo.longVersionCode else archiveInfo.versionCode.toLong()
+                                val installedInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
+                                val installedCode = if (Build.VERSION.SDK_INT >= 28) installedInfo.longVersionCode else installedInfo.versionCode.toLong()
+                                if (downloadedCode <= installedCode) {
+                                    throw Exception("Downloaded APK is not newer than the installed version")
+                                }
 
                                 updateHandler.post {
                                     if (!activity.isFinishing && !activity.isDestroyed && dialog.isShowing) {
@@ -330,13 +351,14 @@ fun checkUpdate(activity: Activity) {
                 dialog.show()
             }
         } catch (e: Exception) {
-            updateHandler.post {
+            if (showErrors) updateHandler.post {
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     Toast.makeText(activity, "Update check failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
         } finally {
             connection?.disconnect()
+            synchronized(updateHandler) { updateCheckRunning = false }
         }
     }
 }
