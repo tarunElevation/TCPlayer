@@ -3,6 +3,7 @@ package com.tarunchauhan.tcplayer
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.net.Uri
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
@@ -296,6 +297,15 @@ class SettingsActivity : Activity() {
                 toggle("Mute Words from Subtitles", "Needs subtitles turned on", "mute_bad_words")
                 toggle("Mute Words from Audio", "Downloads about 90 MB on first use", "speech_mute")
                 section("APP & SHARING")
+                row("Discover PragyaCalls", "Download our companion app APK") {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                            "https://github.com/tarunElevation/PragyaCalls/releases/download/latest/PragyaCalls.apk"
+                        )))
+                    } catch (_: Exception) {
+                        Toast.makeText(this, "Could not open the PragyaCalls APK download", Toast.LENGTH_LONG).show()
+                    }
+                }
                 row("Share App", "Download link or APK") { report(2); finish() }
                 row("Codec Info", "Video decoders on this phone") { codecInfo() }
                 val used = cacheDir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
