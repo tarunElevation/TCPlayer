@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private var automaticUpdateCheckScheduled = false
     private var automaticUpdateCheckAttempted = false
     private var pragyaPromoScheduled = false
+    private var subscribePromptShowing = false
 
     private var folderRows = listOf<FolderGroup>()
     private var videoRows = listOf<VideoItem>()
@@ -438,7 +439,8 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         if (prefs.getBoolean("subscribe_shown", false)) return
         prefs.edit().putBoolean("subscribe_shown", true).apply()
-        AlertDialog.Builder(this)
+        subscribePromptShowing = true
+        val prompt = AlertDialog.Builder(this)
             .setTitle("Subscribe on YouTube")
             .setMessage("Updates are posted on our channel. Facing a problem? Contact us there.")
             .setPositiveButton("Subscribe") { _, _ ->
@@ -448,7 +450,12 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("Later", null)
-            .show()
+            .create()
+        prompt.setOnDismissListener {
+            subscribePromptShowing = false
+            schedulePragyaCallsPromotion()
+        }
+        prompt.show()
     }
 
     private fun updateCategoryStyles() {
@@ -597,7 +604,7 @@ class MainActivity : Activity() {
 
     private fun schedulePragyaCallsPromotion() {
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
-        if (pragyaPromoScheduled || prefs.getBoolean("pragya_promo_shown", false)) return
+        if (subscribePromptShowing || pragyaPromoScheduled || prefs.getBoolean("pragya_promo_shown", false)) return
         val permissionFlowDone = prefs.getBoolean(
             "media_permission_flow_done",
             checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
