@@ -397,8 +397,7 @@ class PlayerActivity : Activity() {
         controlDock.addView(mid)
         controlDock.addView(android.widget.Space(this), LinearLayout.LayoutParams(1, 0, 1f))
 
-        val seekRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        timeLabel = label("0:00", 12f)
+        val seekRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }        timeLabel = label("0:00", 12f)
         durationLabel = label("0:00", 12f)
         progressSeekBar = SeekBar(this).apply {
             max = 1000
@@ -797,8 +796,7 @@ class PlayerActivity : Activity() {
         playerView.subtitleView?.apply {
             setStyle(CaptionStyleCompat(foreground, background, Color.TRANSPARENT,
                 if (prefs.getBoolean("subtitle_outline", true)) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE, Color.BLACK, Typeface.DEFAULT))
-            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-            setBottomPaddingFraction(position)
+            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, size)            setBottomPaddingFraction(position)
         }
     }
 
@@ -1073,6 +1071,8 @@ class PlayerActivity : Activity() {
         val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         var startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+        var seekStartPosition = 0L
+        var horizontalSeeking = false
         val sensPrefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val volSens = sensPrefs.getFloat("sens_volume", 1f)
         val swipeOn = sensPrefs.getBoolean("swipe_on", true)
@@ -1093,6 +1093,8 @@ class PlayerActivity : Activity() {
         val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean {
                 startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+                seekStartPosition = player?.currentPosition ?: 0L
+                horizontalSeeking = false
                 return true
             }
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
@@ -1123,6 +1125,21 @@ class PlayerActivity : Activity() {
                 if (isTouchLocked) return false
                 val h = playerView.height.coerceAtLeast(1).toFloat()
                 val w = playerView.width.coerceAtLeast(1).toFloat()
+                val dx = if (e1 != null) e2.x - e1.x else 0f
+                val dy = if (e1 != null) e2.y - e1.y else 0f
+
+                // Horizontal swipe seeks through the video; vertical swipes keep volume/brightness.
+                if (swipeOn && abs(dx) > abs(dy) * 1.25f && abs(dx) > dp(12)) {
+                    val duration = player?.duration ?: 0L
+                    if (duration > 0L) {
+                        horizontalSeeking = true
+                        val seekDelta = (dx / w * 30000L).toLong()
+                        val target = (seekStartPosition + seekDelta).coerceIn(0L, duration)
+                        player?.seekTo(target)
+                        showHud("${if (seekDelta >= 0) "⏩ +" else "⏪ "}${formatMs(target)}")
+                    }
+                    return true
+                }
                 if (swipeOn && abs(distanceY) > abs(distanceX) * 1.35f) {
                     val deltaNorm = distanceY / h
                     if (e2.x >= w * 0.5f) {
@@ -1197,8 +1214,7 @@ class PlayerActivity : Activity() {
                 })
             }
             panel.addView(bassBar)
-            addLabel("EQUALIZER")
-            val range = eq.bandLevelRange
+            addLabel("EQUALIZER")            val range = eq.bandLevelRange
             val minLevel = range[0].toInt()
             val maxLevel = range[1].toInt()
             for (band in 0 until eq.numberOfBands.toInt()) {
