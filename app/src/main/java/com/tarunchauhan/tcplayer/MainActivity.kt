@@ -225,6 +225,7 @@ class MainActivity : Activity() {
         super.onCreate(state)
         val ui = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         layoutMode = ui.getInt("home_layout", 0)
+        viewModeFolders = ui.getBoolean("view_folders", false)
         dark = when (ui.getInt("theme", 0)) {
             1 -> false
             2 -> true
@@ -323,12 +324,13 @@ class MainActivity : Activity() {
             }
         }
         modeToggleBtn = makeText(12f, "#0381FE", bold = true).apply {
-            text = "▤  Folders"
+            text = if (viewModeFolders) "View: Folders" else "▤  Folders"
             background = squircle(cCard, 24)
             setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
                 activeFolder = null
                 viewModeFolders = !viewModeFolders
+                getSharedPreferences("mxtc_player", MODE_PRIVATE).edit().putBoolean("view_folders", viewModeFolders).apply()
                 modeToggleBtn.text = if (viewModeFolders) "View: Folders" else "☷  All Videos"
                 refreshLists()
             }

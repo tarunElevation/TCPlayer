@@ -210,9 +210,11 @@ class SettingsActivity : Activity() {
                 }
                 toggle("Pitch Lock", "Keep voice natural at any speed", "pitch_lock", true)
                 toggle("Auto PiP", "Keep playing in a small window on Home", "auto_pip")
+                toggle("Keep Screen Awake", "Prevent the display from sleeping during playback", "keep_screen_on", true)
             }
             "Video & Decoder" -> {
                 section("VIDEO & DECODER")
+                toggle("Decoder Fallback", "Allow another decoder if the selected one fails", "decoder_fallback", true)
                 row("Supported Video Decoders", "View hardware and software decoders") { codecInfo() }
             }
             "Audio" -> {
@@ -239,11 +241,15 @@ class SettingsActivity : Activity() {
                     prefs.edit().putFloat("subtitle_size", sizes[it]).apply()
                 }
                 toggle("Subtitle Outline", "Black border around text", "subtitle_outline", true)
-                row("More Subtitle Styling", "Open subtitle style controls in the player") {
-                    AlertDialog.Builder(this).setTitle("Subtitle Styling")
-                        .setMessage("Open a video and select Subtitle Style in player controls.")
-                        .setPositiveButton("OK", null).show()
-                }
+                colorChoice("Subtitle Text Color", "subtitle_color", listOf(
+                    "White" to Color.WHITE, "Yellow" to Color.YELLOW,
+                    "Cyan" to Color.CYAN, "Green" to Color.GREEN
+                ))
+                colorChoice("Subtitle Background", "subtitle_bg", listOf(
+                    "Transparent" to Color.TRANSPARENT, "Dark" to 0x99000000.toInt(),
+                    "Black" to Color.BLACK
+                ))
+                floatSlider("Subtitle Vertical Position", "subtitle_position", 0.03f, 0.33f, 0.08f, "%")
             }
             "Gestures & Controls" -> {
                 section("GESTURES & CONTROLS")
@@ -261,6 +267,10 @@ class SettingsActivity : Activity() {
                 pills("Library Layout", listOf("List", "Grid", "Large"),
                     prefs.getInt("home_layout", 0).coerceIn(0, 2)) {
                     prefs.edit().putInt("home_layout", it).apply()
+                    changed = true
+                    report(RESULT_OK)
+                }
+                toggle("Start in Folders", "Open the library in folder view by default", "view_folders") {
                     changed = true
                     report(RESULT_OK)
                 }
@@ -312,6 +322,49 @@ class SettingsActivity : Activity() {
         pills(title, listOf("Auto", "Hindi", "English"), idx) {
             prefs.edit().putString(key, codes[it]).apply()
         }
+    }
+
+    private fun colorChoice(title: String, key: String, options: List<Pair<String, Int>>) {
+        row(title, "Choose a saved style") {
+            val current = prefs.getInt(key, if (key == "subtitle_color") Color.WHITE else Color.TRANSPARENT)
+            val selected = options.indexOfFirst { it.second == current }.coerceAtLeast(0)
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(options.map { it.first }.toTypedArray(), selected) { dialog, which ->
+                    prefs.edit().putInt(key, options[which].second).apply()
+                    dialog.dismiss()
+                    Toast.makeText(this, "${options[which].first} selected", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    private fun floatSlider(title: String, key: String, min: Float, max: Float, default: Float, suffix: String) {
+        val box = base(title).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.START }
+        val label = text("", 14f, fg)
+        val current = prefs.getFloat(key, default).coerceIn(min, max)
+        fun display(value: Float) {
+            label.text = if (suffix == "%") "$title  •  ${(value * 100).toInt()}%" else "$title  •  ${"%.2f".format(value)}$suffix"
+        }
+        display(current)
+        box.addView(label)
+        val bar = SeekBar(this).apply {
+            this.max = 30
+            progress = (((current - min) / (max - min)) * 30f).toInt().coerceIn(0, 30)
+            progressTintList = ColorStateList.valueOf(accent)
+            thumbTintList = ColorStateList.valueOf(accent)
+        }
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(v: SeekBar?, p: Int, fromUser: Boolean) {
+                val value = min + (max - min) * p / 30f
+                display(value)
+                if (fromUser) prefs.edit().putFloat(key, value).apply()
+            }
+            override fun onStartTrackingTouch(v: SeekBar?) {}
+            override fun onStopTrackingTouch(v: SeekBar?) {}
+        })
+        box.addView(bar, LinearLayout.LayoutParams(-1, dp(40)))
     }
 
     private fun codecInfo() {
@@ -396,7 +449,7 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun toggle(title: String, sub: String, key: String, def: Boolean = false) {
+    private fun toggle(title: String, sub: String, key: String, def: Boolean = false, onChange: (() -> Unit)? = null) {
         val sw = Switch(this).apply {
             isChecked = prefs.getBoolean(key, def)
             isClickable = false
@@ -411,6 +464,7 @@ class SettingsActivity : Activity() {
             setOnClickListener {
                 sw.toggle()
                 prefs.edit().putBoolean(key, sw.isChecked).apply()
+                onChange?.invoke()
             }
         }
     }
