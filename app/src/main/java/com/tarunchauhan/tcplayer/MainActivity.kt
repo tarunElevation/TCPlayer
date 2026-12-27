@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private var query = ""
     private var openingPlayer = false
     private var automaticUpdateCheckScheduled = false
+    private var automaticUpdateCheckAttempted = false
 
     private var folderRows = listOf<FolderGroup>()
     private var videoRows = listOf<VideoItem>()
@@ -419,20 +420,15 @@ class MainActivity : Activity() {
         }
     }
 
-    // Wait until the home screen and first-run dialog settle before checking.
-    // A six-hour cooldown prevents repeated network calls and duplicate dialogs.
+    // Check once on every app launch. Do not persist a cooldown before the
+    // network request: a failed/early check must not suppress the next launch.
     private fun scheduleAutomaticUpdateCheck() {
-        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
-        val cooldown = 6L * 60L * 60L * 1000L
-        if (automaticUpdateCheckScheduled) return
-        if (System.currentTimeMillis() - prefs.getLong("last_auto_update_check", 0L) < cooldown) return
+        if (automaticUpdateCheckScheduled || automaticUpdateCheckAttempted) return
         automaticUpdateCheckScheduled = true
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             automaticUpdateCheckScheduled = false
             if (isFinishing || isDestroyed || !hasWindowFocus()) return@postDelayed
-            val now = System.currentTimeMillis()
-            if (now - prefs.getLong("last_auto_update_check", 0L) < cooldown) return@postDelayed
-            prefs.edit().putLong("last_auto_update_check", now).apply()
+            automaticUpdateCheckAttempted = true
             checkUpdate(this)
         }, 2500L)
     }
