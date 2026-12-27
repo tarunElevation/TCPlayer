@@ -325,26 +325,40 @@ class PlayerActivity : Activity() {
 
     private fun showQuality() {
         val p = player ?: return
-        val items = ArrayList<Pair<String, androidx.media3.common.TrackSelectionOverride>>()
-        p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.forEach { g ->
-            for (i in 0 until g.length) if (g.isTrackSupported(i)) {
-                val f = g.getTrackFormat(i)
-                items.add("${f.width} × ${f.height}" to androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, i))
+        val videoGroups = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        val tracks = ArrayList<Triple<String, androidx.media3.common.TrackSelectionOverride, Boolean>>()
+        videoGroups.forEach { group ->
+            for (i in 0 until group.length) if (group.isTrackSupported(i)) {
+                val format = group.getTrackFormat(i)
+                val resolution = if (format.width > 0 && format.height > 0)
+                    "${format.width} × ${format.height}" else "Unknown resolution"
+                tracks.add(Triple(resolution,
+                    androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, i),
+                    group.isTrackSelected(i)))
             }
         }
-        if (items.size <= 1) {
-            val size = p.videoSize
-            AlertDialog.Builder(this).setTitle("Quality")
-                .setMessage("Original: ${size.width} × ${size.height}\nIs file me ek hi quality hai.")
-                .setPositiveButton("OK", null).show()
-            return
+        val hasManualVideoOverride = p.trackSelectionParameters.overrides.keys.any { selectedGroup ->
+            videoGroups.any { it.mediaTrackGroup == selectedGroup }
         }
-        val names = (listOf("Auto") + items.map { it.first }).toTypedArray()
-        AlertDialog.Builder(this).setTitle("Quality").setItems(names) { _, i ->
-            val b = p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-            if (i > 0) b.setOverrideForType(items[i - 1].second)
-            p.trackSelectionParameters = b.build()
-        }.show()
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        actions.add("AUTO  ${if (!hasManualVideoOverride) "✓" else ""}" to {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
+        })
+        tracks.forEach { (resolution, override, selected) ->
+            val label = if (tracks.size == 1) "ORIGINAL  •  $resolution" else resolution
+            actions.add("$label  ${if (selected) "✓" else ""}" to {
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    .setOverrideForType(override).build()
+            })
+        }
+        if (tracks.isEmpty()) {
+            val size = p.videoSize
+            actions.clear()
+            actions.add("ORIGINAL  •  ${size.width} × ${size.height}  ✓" to {})
+        }
+        showAmoledOptions("VIDEO QUALITY", actions)
     }
 
     private fun icon(res: Int, desc: String, pad: Int, action: () -> Unit) =
@@ -364,6 +378,48 @@ class PlayerActivity : Activity() {
         text = value
         textSize = size
         setTextColor(Color.WHITE)
+    }
+
+    private fun makeAmoledButton(title: String, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = title
+            textSize = 12f
+            maxLines = 2
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#E8F4F1"))
+            background = pillBg("#080B0E", 13, "#245B57")
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            minHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                if (!isTouchLocked) {
+                    restartHideTimer()
+                    onClick()
+                }
+            }
+        }
+
+    private fun showAmoledOptions(title: String, options: List<Pair<String, () -> Unit>>) {
+        var dialog: AlertDialog? = null
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        options.forEach { (label, action) ->
+            val button = makeAmoledButton(label) {
+                dialog?.dismiss()
+                action()
+            }
+            panel.addView(button, LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(0, dp(4), 0, dp(4))
+            })
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(panel) }
+        dialog = AlertDialog.Builder(this).setTitle(title).setView(scroll)
+            .setNegativeButton("CLOSE", null).create()
+        dialog.show()
     }
 
     private fun layoutDock() {
@@ -397,7 +453,8 @@ class PlayerActivity : Activity() {
         controlDock.addView(mid)
         controlDock.addView(android.widget.Space(this), LinearLayout.LayoutParams(1, 0, 1f))
 
-        val seekRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }        timeLabel = label("0:00", 12f)
+        val seekRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        timeLabel = label("0:00", 12f)
         durationLabel = label("0:00", 12f)
         progressSeekBar = SeekBar(this).apply {
             max = 1000
@@ -443,20 +500,16 @@ class PlayerActivity : Activity() {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
         fun action(res: Int, title: String, run: () -> Unit) {
             val d = getDrawable(res)!!
-            d.setBounds(0, 0, dp(20), dp(20))
-            row.addView(label(title, if (wide) 13f else 10.5f).apply {
-                gravity = Gravity.CENTER
-                maxLines = 2
+            d.setBounds(0, 0, dp(18), dp(18))
+            val button = makeAmoledButton(title.uppercase(Locale.ROOT)) { run() }.apply {
+                textSize = if (wide) 12f else 9.5f
                 compoundDrawablePadding = dp(4)
                 if (wide) setCompoundDrawables(d, null, null, null) else setCompoundDrawables(null, d, null, null)
-                setPadding(dp(if (wide) 10 else 2), dp(8), dp(if (wide) 10 else 2), dp(8))
-                setOnClickListener {
-                    if (!isTouchLocked) {
-                        restartHideTimer()
-                        run()
-                    }
-                }
-            }, if (wide) LinearLayout.LayoutParams(-2, -2) else LinearLayout.LayoutParams(0, -2, 1f))
+                setPadding(dp(if (wide) 8 else 3), dp(8), dp(if (wide) 8 else 3), dp(8))
+            }
+            row.addView(button, if (wide)
+                LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(3), 0, dp(3), 0) }
+            else LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
         action(R.drawable.pl_lock, "Lock") { toggleTouchLock(true) }
         action(R.drawable.pl_more, "More") { showMoreMenu() }
@@ -468,26 +521,52 @@ class PlayerActivity : Activity() {
     }
 
     private fun showMoreMenu() {
-        val names = chips.map { it.text.toString() } +
-            listOf("⏪ -${seekStepMs / 1000}s", "☆ Bookmark", "▭ Aspect Ratio")
-        AlertDialog.Builder(this)
-            .setTitle("More")
-            .setItems(names.toTypedArray()) { _, i ->
-                when (i - chips.size) {
-                    0 -> seekRelative(-seekStepMs)
-                    1 -> {
-                        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
-                        val key = "bookmark_$uriKey"
-                        val saved = !prefs.getBoolean(key, false)
-                        prefs.edit().putBoolean(key, saved).apply()
-                        itBookmarkUpdate(saved)
-                    }
-                    2 -> cycleAspectRatio()
-                    else -> chips.getOrNull(i)?.performClick()
+        val options = listOf(
+            "AUDIO & SUBTITLES" to { showAudioSubtitleDialog() },
+            "SUBTITLE STYLE" to { openSubtitleStyleDialog() },
+            "EQUALIZER" to { openAudioEffectsDialog() },
+            "PICTURE IN PICTURE" to { enterPiP() },
+            "PLAYBACK SPEED  •  ${speeds[speedIndex]}×" to { cycleSpeed() },
+            "A–B LOOP" to { toggleAbLoop() },
+            "FIT / ZOOM" to { cycleResize() },
+            "ROTATE SCREEN" to { toggleOrientation() },
+            "TAKE SNAPSHOT" to { takeSnapshot() },
+            "SLEEP TIMER" to { openSleepDialog() },
+            "SEEK BACK  •  ${seekStepMs / 1000}s" to { seekRelative(-seekStepMs) },
+            "SEEK FORWARD  •  ${seekStepMs / 1000}s" to { seekRelative(seekStepMs) },
+            "TOUCH LOCK" to { toggleTouchLock(true) },
+            "BOOKMARK" to {
+                val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+                val key = "bookmark_$uriKey"
+                val saved = !prefs.getBoolean(key, false)
+                prefs.edit().putBoolean(key, saved).apply()
+                itBookmarkUpdate(saved)
+            },
+            "ASPECT RATIO" to { cycleAspectRatio() }
+        )
+        var dialog: AlertDialog? = null
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        options.chunked(2).forEach { pair ->
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEach { (name, action) ->
+                val button = makeAmoledButton(name) {
+                    dialog?.dismiss()
+                    action()
                 }
+                line.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                })
             }
-            .setNegativeButton("Close", null)
-            .show()
+            if (pair.size == 1) line.addView(View(this), LinearLayout.LayoutParams(0, dp(48), 1f))
+            panel.addView(line)
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(panel) }
+        dialog = AlertDialog.Builder(this).setTitle("MORE FEATURES").setView(scroll)
+            .setNegativeButton("CLOSE", null).create()
+        dialog.show()
     }
 
     private fun cycleAspectRatio() {
@@ -796,7 +875,8 @@ class PlayerActivity : Activity() {
         playerView.subtitleView?.apply {
             setStyle(CaptionStyleCompat(foreground, background, Color.TRANSPARENT,
                 if (prefs.getBoolean("subtitle_outline", true)) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE, Color.BLACK, Typeface.DEFAULT))
-            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, size)            setBottomPaddingFraction(position)
+            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+            setBottomPaddingFraction(position)
         }
     }
 
@@ -898,9 +978,9 @@ class PlayerActivity : Activity() {
             if (group.type == C.TRACK_TYPE_AUDIO) {
                 for (tIdx in 0 until group.length) {
                     val fmt = group.getTrackFormat(tIdx)
-                    val label = fmt.label ?: "Track ${tIdx + 1}"
-                    val active = if (group.isTrackSelected(tIdx)) " ✓" else ""
-                    items.add("🎧 Audio: $label (${fmt.language ?: "und"})$active" to {
+                    val label = fmt.label ?: "Audio Track ${tIdx + 1}"
+                    val active = group.isTrackSelected(tIdx)
+                    items.add("AUDIO  •  $label  (${fmt.language ?: "und"})  ${if (active) "✓" else ""}" to {
                         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx)).build()
                         showHud("AUDIO: $label")
@@ -909,9 +989,9 @@ class PlayerActivity : Activity() {
             } else if (group.type == C.TRACK_TYPE_TEXT) {
                 for (tIdx in 0 until group.length) {
                     val fmt = group.getTrackFormat(tIdx)
-                    val label = fmt.label ?: "Sub ${tIdx + 1}"
-                    val active = if (group.isTrackSelected(tIdx)) " ✓" else ""
-                    items.add("💬 Subtitle: $label (${fmt.language ?: "und"})$active" to {
+                    val label = fmt.label ?: "Subtitle ${tIdx + 1}"
+                    val active = group.isTrackSelected(tIdx)
+                    items.add("SUBTITLE  •  $label  (${fmt.language ?: "und"})  ${if (active) "✓" else ""}" to {
                         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx)).build()
@@ -920,18 +1000,13 @@ class PlayerActivity : Activity() {
                 }
             }
         }
-        items.add("🚫 Disable Subtitles" to {
+        items.add("SUBTITLES OFF" to {
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             showHud("SUBTITLES OFF")
         })
-        items.add("📂 Load External Subtitle (.srt / .vtt / .ass)" to { pickExternalSubtitle() })
-
-        AlertDialog.Builder(this)
-            .setTitle("Audio & Subtitles")
-            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second.invoke() }
-            .setNegativeButton("Close", null)
-            .show()
+        items.add("LOAD EXTERNAL SUBTITLE  •  SRT / VTT / ASS" to { pickExternalSubtitle() })
+        showAmoledOptions("AUDIO & SUBTITLES", items)
     }
 
     private fun pickExternalSubtitle() {
@@ -1072,7 +1147,6 @@ class PlayerActivity : Activity() {
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         var startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
         var seekStartPosition = 0L
-        var horizontalSeeking = false
         val sensPrefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val volSens = sensPrefs.getFloat("sens_volume", 1f)
         val swipeOn = sensPrefs.getBoolean("swipe_on", true)
@@ -1094,7 +1168,6 @@ class PlayerActivity : Activity() {
             override fun onDown(e: MotionEvent): Boolean {
                 startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
                 seekStartPosition = player?.currentPosition ?: 0L
-                horizontalSeeking = false
                 return true
             }
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
@@ -1132,7 +1205,6 @@ class PlayerActivity : Activity() {
                 if (swipeOn && abs(dx) > abs(dy) * 1.25f && abs(dx) > dp(12)) {
                     val duration = player?.duration ?: 0L
                     if (duration > 0L) {
-                        horizontalSeeking = true
                         val seekDelta = (dx / w * 30000L).toLong()
                         val target = (seekStartPosition + seekDelta).coerceIn(0L, duration)
                         player?.seekTo(target)
@@ -1214,7 +1286,8 @@ class PlayerActivity : Activity() {
                 })
             }
             panel.addView(bassBar)
-            addLabel("EQUALIZER")            val range = eq.bandLevelRange
+            addLabel("EQUALIZER")
+            val range = eq.bandLevelRange
             val minLevel = range[0].toInt()
             val maxLevel = range[1].toInt()
             for (band in 0 until eq.numberOfBands.toInt()) {
