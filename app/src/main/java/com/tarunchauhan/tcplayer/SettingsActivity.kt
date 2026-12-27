@@ -281,6 +281,7 @@ class SettingsActivity : Activity() {
                     prefs.getInt("theme", 0).coerceIn(0, 2)) {
                     prefs.edit().putInt("theme", it).apply()
                     changed = true
+                    report(RESULT_OK)
                     recreate()
                 }
             }
@@ -464,6 +465,7 @@ class SettingsActivity : Activity() {
             setOnClickListener {
                 sw.toggle()
                 prefs.edit().putBoolean(key, sw.isChecked).apply()
+                if (key == "block_capture" || key == "hide_recents") applyPrivacy()
                 onChange?.invoke()
             }
         }
