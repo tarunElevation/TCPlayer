@@ -1195,14 +1195,15 @@ class PlayerActivity : Activity() {
     }
 
     private fun showPlaybackSpeedDialog() {
-        val options = speeds.map { speed ->
+        val options = speeds.mapIndexed { index, speed ->
+            val selected = speedIndex == index
             val label = if (abs(speed - 1.0f) < 0.01f) {
-                "NORMAL PLAYBACK  •  1.0×  ${if (speedIndex == speeds.indexOf(speed)) "✓" else ""}"
+                "NORMAL PLAYBACK  •  1.0×  ${if (selected) "✓" else ""}"
             } else {
-                "${speed}×  ${if (speedIndex == speeds.indexOf(speed)) "✓" else ""}"
+                "${speed}×  ${if (selected) "✓" else ""}"
             }
             label to {
-                speedIndex = speeds.indexOf(speed)
+                speedIndex = index
                 applySpeed(player, speed)
                 getSharedPreferences("mxtc_player", MODE_PRIVATE).edit()
                     .putFloat("default_speed", speed).apply()
