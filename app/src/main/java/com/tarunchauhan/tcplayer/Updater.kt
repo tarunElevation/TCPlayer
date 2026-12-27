@@ -309,9 +309,9 @@ fun checkUpdate(
                                 if (archiveInfo.packageName != activity.packageName) {
                                     throw Exception("This APK belongs to a different app")
                                 }
-                                val downloadedCode = if (Build.VERSION.SDK_INT >= 28) archiveInfo.longVersionCode else archiveInfo.versionCode.toLong()
+                                val downloadedCode = if (android.os.Build.VERSION.SDK_INT >= 28) archiveInfo.longVersionCode else archiveInfo.versionCode.toLong()
                                 val installedInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
-                                val installedCode = if (Build.VERSION.SDK_INT >= 28) installedInfo.longVersionCode else installedInfo.versionCode.toLong()
+                                val installedCode = if (android.os.Build.VERSION.SDK_INT >= 28) installedInfo.longVersionCode else installedInfo.versionCode.toLong()
                                 if (downloadedCode <= installedCode) {
                                     throw Exception("Downloaded APK is not newer than the installed version")
                                 }
