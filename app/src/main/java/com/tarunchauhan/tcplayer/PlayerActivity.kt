@@ -77,7 +77,7 @@ class PlayerActivity : Activity() {
     private var isFastHolding = false
 
     private var seekStepMs = 10000L
-    private var speedIndex = 2
+    private var speedIndex = 3
     private val speeds = floatArrayOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f)
 
     private var loopA = -1L
@@ -529,7 +529,7 @@ class PlayerActivity : Activity() {
             "SUBTITLE STYLE" to { openSubtitleStyleDialog() },
             "EQUALIZER" to { openAudioEffectsDialog() },
             "PICTURE IN PICTURE" to { enterPiP() },
-            "PLAYBACK SPEED  •  ${speeds[speedIndex]}×" to { cycleSpeed() },
+            "PLAYBACK SPEED  •  ${speeds[speedIndex]}×" to { showPlaybackSpeedDialog() },
             "A–B LOOP" to { toggleAbLoop() },
             "FIT / ZOOM" to { cycleResize() },
             "ROTATE SCREEN" to { toggleOrientation() },
@@ -1063,10 +1063,29 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun showPlaybackSpeedDialog() {
+        val options = speeds.map { speed ->
+            val label = if (abs(speed - 1.0f) < 0.01f) {
+                "NORMAL PLAYBACK  •  1.0×  ${if (speedIndex == speeds.indexOf(speed)) "✓" else ""}"
+            } else {
+                "${speed}×  ${if (speedIndex == speeds.indexOf(speed)) "✓" else ""}"
+            }
+            label to {
+                speedIndex = speeds.indexOf(speed)
+                applySpeed(player, speed)
+                getSharedPreferences("mxtc_player", MODE_PRIVATE).edit()
+                    .putFloat("default_speed", speed).apply()
+                showHud(if (abs(speed - 1.0f) < 0.01f) "NORMAL PLAYBACK: 1.0×" else "PLAYBACK SPEED: ${speed}×")
+            }
+        }
+        showAmoledOptions("PLAYBACK SPEED", options)
+    }
+
     private fun cycleSpeed() {
         speedIndex = (speedIndex + 1) % speeds.size
         val sp = speeds[speedIndex]
         applySpeed(player, sp)
+        getSharedPreferences("mxtc_player", MODE_PRIVATE).edit().putFloat("default_speed", sp).apply()
         showHud("SPEED: ${sp}x")
     }
 
