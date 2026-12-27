@@ -145,7 +145,10 @@ class PlayerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val keepScreenOn = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+            .getBoolean("keep_screen_on", true)
+        if (keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         videoUri = intent.data ?: intent.getStringExtra("path")?.let { Uri.parse(it) }
         if (videoUri == null) {
@@ -543,7 +546,11 @@ class PlayerActivity : Activity() {
 
     private fun initPlayer() {
         releasePlayer()
-        val exo = ExoPlayer.Builder(this).setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)).build()
+        val decoderFallback = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+            .getBoolean("decoder_fallback", true)
+        val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(decoderFallback)
+        val exo = ExoPlayer.Builder(this).setRenderersFactory(renderersFactory).build()
         player = exo
         playerView.player = exo
         exo.addListener(object : androidx.media3.common.Player.Listener {
