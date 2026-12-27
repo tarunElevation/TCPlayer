@@ -788,7 +788,10 @@ class PlayerActivity : Activity() {
             .getBoolean("decoder_fallback", true)
         val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(this)
             .setEnableDecoderFallback(decoderFallback)
-        val exo = ExoPlayer.Builder(this).setRenderersFactory(renderersFactory).build()
+        val exo = ExoPlayer.Builder(this).setRenderersFactory(renderersFactory).build().apply {
+            // Prefer the nearest keyframe so short seeks resume sooner.
+            setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+        }
         player = exo
         playerView.player = exo
         exo.addListener(object : androidx.media3.common.Player.Listener {
@@ -1244,7 +1247,10 @@ class PlayerActivity : Activity() {
 
     private fun seekRelative(deltaMs: Long) {
         val p = player ?: return
-        val target = (p.currentPosition + deltaMs).coerceIn(0L, p.duration.coerceAtLeast(0L))
+        val duration = p.duration
+        if (duration == androidx.media3.common.C.TIME_UNSET || duration <= 0L) return
+        val target = (p.currentPosition + deltaMs).coerceIn(0L, duration)
+        if (kotlin.math.abs(target - p.currentPosition) < 250L) return
         p.seekTo(target)
         showHud("${if (deltaMs >= 0) "+" else "-"}${abs(deltaMs) / 1000}s (${formatMs(target)})")
     }
@@ -1302,6 +1308,8 @@ class PlayerActivity : Activity() {
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         var startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
         var seekStartPosition = 0L
+        var pendingSwipeSeekTarget: Long? = null
+        var swipeSeekInProgress = false
         val sensPrefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val volSens = sensPrefs.getFloat("sens_volume", 1f)
         val swipeOn = sensPrefs.getBoolean("swipe_on", true)
@@ -1362,7 +1370,8 @@ class PlayerActivity : Activity() {
                     if (duration > 0L) {
                         val seekDelta = (dx / w * 30000L).toLong()
                         val target = (seekStartPosition + seekDelta).coerceIn(0L, duration)
-                        player?.seekTo(target)
+                        pendingSwipeSeekTarget = target
+                        swipeSeekInProgress = true
                         showHud("${if (seekDelta >= 0) "⏩ +" else "⏪ "}${formatMs(target)}")
                     }
                     return true
@@ -1389,6 +1398,14 @@ class PlayerActivity : Activity() {
 
         playerView.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                if (swipeSeekInProgress) {
+                    pendingSwipeSeekTarget?.let { target ->
+                        val duration = player?.duration ?: 0L
+                        if (duration > 0L) player?.seekTo(target.coerceIn(0L, duration))
+                    }
+                    pendingSwipeSeekTarget = null
+                    swipeSeekInProgress = false
+                }
                 if (isFastHolding) {
                     isFastHolding = false
                     applySpeed(player, speeds[speedIndex])
