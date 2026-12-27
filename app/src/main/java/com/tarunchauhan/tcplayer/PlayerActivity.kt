@@ -78,7 +78,7 @@ class PlayerActivity : Activity() {
 
     private var seekStepMs = 10000L
     private var speedIndex = 2
-    private val speeds = floatArrayOf(0.25f, 0.5f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f)
+    private val speeds = floatArrayOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f)
 
     private var loopA = -1L
     private var loopB = -1L
