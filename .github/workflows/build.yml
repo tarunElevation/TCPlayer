@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, fix/reliable-update-popup, feature/functional-settings]
+    branches: [main, fix/reliable-update-popup, feature/functional-settings, fix/settings-live-apply]
   workflow_dispatch:
 
 permissions:
