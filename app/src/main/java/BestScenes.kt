@@ -3,6 +3,14 @@ package com.tarunchauhan.tcplayer
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentValues
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -24,31 +32,74 @@ import kotlin.concurrent.thread
 
 private const val CLIP = 30
 
+private fun sceneButton(activity: Activity, title: String, action: () -> Unit): TextView {
+    val density = activity.resources.displayMetrics.density
+    fun dp(value: Int) = (value * density).toInt()
+    return TextView(activity).apply {
+        text = title
+        textSize = 13f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setTextColor(Color.parseColor("#E8F4F1"))
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#080B0E"))
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), Color.parseColor("#246B63"))
+        }
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+        minHeight = dp(50)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { action() }
+    }
+}
+
+private fun scenePanel(activity: Activity, buttons: List<Pair<String, () -> Unit>>): ScrollView {
+    val density = activity.resources.displayMetrics.density
+    fun dp(value: Int) = (value * density).toInt()
+    val panel = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+    }
+    buttons.forEach { (title, action) ->
+        panel.addView(sceneButton(activity, title, action), LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(0, dp(4), 0, dp(4))
+        })
+    }
+    return ScrollView(activity).apply { addView(panel) }
+}
+
 fun showBestScenes(activity: Activity, uri: Uri, player: () -> ExoPlayer?) {
-    AlertDialog.Builder(activity).setTitle("Best Scenes")
-        .setItems(arrayOf("🔥 Action / तेज़ सीन", "🌙 शांत सीन")) { _, type ->
+    val choices = listOf(
+        "ACTION SCENES" to true,
+        "CALM SCENES" to false
+    )
+    val buttons = choices.map { (label, action) ->
+        label to {
             player()?.pause()
             var stop = false
-            val wait = AlertDialog.Builder(activity).setTitle("Scan हो रहा है…")
+            val wait = AlertDialog.Builder(activity).setTitle("SCANNING SCENES")
                 .setMessage("0%").setCancelable(false)
-                .setNegativeButton("Cancel") { _, _ -> stop = true }.show()
+                .setNegativeButton("CANCEL") { _, _ -> stop = true }.show()
             thread {
                 val levels = try {
                     loudness(activity, uri, { stop || activity.isDestroyed }) { pct ->
-                        activity.runOnUiThread { wait.setMessage("$pct%") }
+                        activity.runOnUiThread { if (!activity.isDestroyed) wait.setMessage("$pct%") }
                     }
-                } catch (_: Exception) {
-                    null
-                }
+                } catch (_: Exception) { null }
                 activity.runOnUiThread {
                     if (stop || activity.isDestroyed) return@runOnUiThread
                     wait.dismiss()
-                    val scenes = if (levels == null) emptyList() else pick(levels, type == 0)
-                    if (scenes.isEmpty()) toast(activity, "इस वीडियो से सीन नहीं निकल पाए")
+                    val scenes = if (levels == null) emptyList() else pick(levels, action)
+                    if (scenes.isEmpty()) toast(activity, "Could not detect scenes in this video")
                     else showList(activity, uri, scenes, player)
                 }
             }
-        }.show()
+        }
+    }
+    AlertDialog.Builder(activity).setTitle("BEST SCENES")
+        .setView(scenePanel(activity, buttons))
+        .setNegativeButton("CLOSE", null).show()
 }
 
 private fun toast(activity: Activity, s: String) = Toast.makeText(activity, s, Toast.LENGTH_LONG).show()
@@ -138,18 +189,26 @@ private fun pick(levels: FloatArray, loud: Boolean): List<Int> {
 }
 
 private fun showList(activity: Activity, uri: Uri, scenes: List<Int>, player: () -> ExoPlayer?) {
-    val names = scenes.mapIndexed { i, s -> "Scene ${i + 1}  •  ${DateUtils.formatElapsedTime(s.toLong())}" }
-    AlertDialog.Builder(activity).setTitle("सीन चुनें")
-        .setItems(names.toTypedArray()) { _, i ->
-            AlertDialog.Builder(activity).setTitle(names[i])
-                .setPositiveButton("▶ देखें") { _, _ ->
+    val names = scenes.mapIndexed { i, s ->
+        "SCENE ${i + 1}  •  ${DateUtils.formatElapsedTime(s.toLong())}"
+    }
+    val actions = names.mapIndexed { i, name ->
+        name to {
+            val detail = listOf(
+                "PLAY SCENE" to {
                     player()?.let { it.seekTo(scenes[i] * 1000L); it.play() }
-                }
-                .setNeutralButton("✂ Clip save") { _, _ -> saveClip(activity, uri, scenes[i] * 1000L) }
-                .setNegativeButton("Back") { _, _ -> showList(activity, uri, scenes, player) }
+                },
+                "SAVE 30-SECOND CLIP" to { saveClip(activity, uri, scenes[i] * 1000L) }
+            )
+            AlertDialog.Builder(activity).setTitle(name)
+                .setView(scenePanel(activity, detail))
+                .setNegativeButton("BACK") { _, _ -> showList(activity, uri, scenes, player) }
                 .show()
         }
-        .setNegativeButton("Close", null).show()
+    }
+    AlertDialog.Builder(activity).setTitle("SELECT A SCENE")
+        .setView(scenePanel(activity, actions))
+        .setNegativeButton("CLOSE", null).show()
 }
 
 private fun saveClip(activity: Activity, uri: Uri, startMs: Long) {
@@ -173,14 +232,14 @@ private fun saveClip(activity: Activity, uri: Uri, startMs: Long) {
                         }
                         val out = activity.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)!!
                         activity.contentResolver.openOutputStream(out)!!.use { o -> temp.inputStream().use { it.copyTo(o) } }
-                        "Clip save हुई: Movies/MXTC Clips"
+                        "Clip saved: Movies/MXTC Clips"
                     } else {
                         val dest = File(activity.getExternalFilesDir(null), name)
                         temp.copyTo(dest)
-                        "Clip save हुई: ${dest.path}"
+                        "Clip saved: ${dest.path}"
                     }
                 } catch (_: Exception) {
-                    "Clip save नहीं हो पाई"
+                    "Could not save clip"
                 }
                 temp.delete()
                 activity.runOnUiThread { toast(activity, message) }
@@ -189,12 +248,12 @@ private fun saveClip(activity: Activity, uri: Uri, startMs: Long) {
         override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
             wait?.dismiss()
             temp.delete()
-            AlertDialog.Builder(activity).setTitle("Clip Error")
+            AlertDialog.Builder(activity).setTitle("CLIP ERROR")
                 .setMessage("${exportException.errorCodeName}\n${exportException.cause?.message}")
                 .setPositiveButton("OK", null).show()
         }
     }).build()
-    wait = AlertDialog.Builder(activity).setTitle("Clip बन रही है…").setCancelable(false)
+    wait = AlertDialog.Builder(activity).setTitle("SAVING CLIP…").setCancelable(false)
         .setNegativeButton("Cancel") { _, _ -> transformer.cancel(); temp.delete() }.show()
     transformer.start(item, temp.path)
 }
