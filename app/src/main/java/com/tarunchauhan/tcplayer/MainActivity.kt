@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private var viewModeFolders = false
     private var query = ""
     private var openingPlayer = false
+    private var automaticUpdateCheckScheduled = false
 
     private var folderRows = listOf<FolderGroup>()
     private var videoRows = listOf<VideoItem>()
@@ -411,10 +412,27 @@ class MainActivity : Activity() {
 
         addHomeScreen(this, { openingPlayer = true }) { a -> when (a) { "SEARCH" -> { search.visibility = View.VISIBLE; catScroll.visibility = View.VISIBLE }; "SETTINGS" -> openSettingsDialog(); "SHARE" -> openShareDialog(); "PRIVATE" -> unlockPrivate(); else -> if (a.startsWith("SET:")) openSettingsDialog(a.drop(4)) else showCategory(a) } }
         showSubscribeOnce()
-        if (state == null) checkUpdate(this)
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(permission), 1)
         }
+    }
+
+    // Wait until the home screen and first-run dialog settle before checking.
+    // A six-hour cooldown prevents repeated network calls and duplicate dialogs.
+    private fun scheduleAutomaticUpdateCheck() {
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        val cooldown = 6L * 60L * 60L * 1000L
+        if (automaticUpdateCheckScheduled) return
+        if (System.currentTimeMillis() - prefs.getLong("last_auto_update_check", 0L) < cooldown) return
+        automaticUpdateCheckScheduled = true
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            automaticUpdateCheckScheduled = false
+            if (isFinishing || isDestroyed || !hasWindowFocus()) return@postDelayed
+            val now = System.currentTimeMillis()
+            if (now - prefs.getLong("last_auto_update_check", 0L) < cooldown) return@postDelayed
+            prefs.edit().putLong("last_auto_update_check", now).apply()
+            checkUpdate(this)
+        }, 2500L)
     }
 
     private fun showSubscribeOnce() {
@@ -518,7 +536,7 @@ class MainActivity : Activity() {
         super.onActivityResult(request, result, data)
         if (request == 7 && result == RESULT_OK) showCategory("PRIVATE")
         if (request == 8) when {
-            result == 1 -> checkUpdate(this)
+            result == 1 -> checkUpdate(this, showUpToDateToast = true, showErrors = true)
             result == 2 -> openShareDialog()
             data?.getBooleanExtra("changed", false) == true -> recreate()
         }
@@ -550,9 +568,15 @@ class MainActivity : Activity() {
         if (activeCategory == "PRIVATE" && !openingPlayer) showCategory("ALL")
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) scheduleAutomaticUpdateCheck()
+    }
+
     override fun onResume() {
         applyPrivacy()
         super.onResume()
+        scheduleAutomaticUpdateCheck()
         openingPlayer = false
         if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
             loadVideos()
