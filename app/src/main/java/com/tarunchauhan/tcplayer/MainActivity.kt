@@ -324,7 +324,7 @@ class MainActivity : Activity() {
             }
         }
         modeToggleBtn = makeText(12f, "#0381FE", bold = true).apply {
-            text = "▤  Folders"
+            text = if (viewModeFolders) "View: Folders" else "▤  Folders"
             background = squircle(cCard, 24)
             setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
