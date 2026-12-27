@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private var viewModeFolders = false
     private var query = ""
     private var openingPlayer = false
+    private var automaticUpdateCheckScheduled = false
 
     private var folderRows = listOf<FolderGroup>()
     private var videoRows = listOf<VideoItem>()
@@ -421,8 +422,11 @@ class MainActivity : Activity() {
     private fun scheduleAutomaticUpdateCheck() {
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         val cooldown = 6L * 60L * 60L * 1000L
+        if (automaticUpdateCheckScheduled) return
         if (System.currentTimeMillis() - prefs.getLong("last_auto_update_check", 0L) < cooldown) return
+        automaticUpdateCheckScheduled = true
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            automaticUpdateCheckScheduled = false
             if (isFinishing || isDestroyed || !hasWindowFocus()) return@postDelayed
             val now = System.currentTimeMillis()
             if (now - prefs.getLong("last_auto_update_check", 0L) < cooldown) return@postDelayed
@@ -562,6 +566,11 @@ class MainActivity : Activity() {
         applyPrivacy()
         super.onStop()
         if (activeCategory == "PRIVATE" && !openingPlayer) showCategory("ALL")
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) scheduleAutomaticUpdateCheck()
     }
 
     override fun onResume() {
