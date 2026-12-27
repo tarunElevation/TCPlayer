@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [main, fix/reliable-update-popup, feature/functional-settings, fix/settings-live-apply, fix/auto-update-check-every-launch, feature/pragyacalls-cross-promo]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
