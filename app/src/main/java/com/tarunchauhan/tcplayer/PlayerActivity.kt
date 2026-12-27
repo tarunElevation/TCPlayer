@@ -417,22 +417,23 @@ class PlayerActivity : Activity() {
         seekRow.addView(progressSeekBar, LinearLayout.LayoutParams(0, dp(36), 1f))
         seekRow.addView(durationLabel)
         seekRow.addView(TextView(this).apply {
-            text = "▭ Ratio"
-            textSize = 11.5f
+            text = "▭"
+            textSize = 21f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#E8C47A"))
             background = pillBg("#201B12", 12, "#8A7040")
-            contentDescription = "Change video aspect ratio"
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            contentDescription = "Cycle video aspect ratio"
+            setPadding(dp(8), 0, dp(8), 0)
+            minWidth = dp(44)
             minHeight = dp(44)
             setOnClickListener {
                 if (!isTouchLocked) {
+                    cycleAspectRatio()
                     restartHideTimer()
-                    showAspectOptions()
                 }
             }
-        }, LinearLayout.LayoutParams(-2, dp(44)).apply {
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
             setMargins(dp(4), 0, dp(4), 0)
         })
         seekRow.addView(icon(R.drawable.pl_full, "Rotate", 10) { toggleOrientation() },
@@ -481,7 +482,7 @@ class PlayerActivity : Activity() {
                         prefs.edit().putBoolean(key, saved).apply()
                         itBookmarkUpdate(saved)
                     }
-                    2 -> showAspectOptions()
+                    2 -> cycleAspectRatio()
                     else -> chips.getOrNull(i)?.performClick()
                 }
             }
@@ -489,45 +490,49 @@ class PlayerActivity : Activity() {
             .show()
     }
 
-    private fun showAspectOptions() {
-        val options = arrayOf("Auto / Original", "Fit", "Crop", "16:9", "21:9", "4:3")
-        AlertDialog.Builder(this)
-            .setTitle("VIDEO ASPECT RATIO")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0, 1 -> {
-                        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        playerView.videoSurfaceView?.scaleX = 1f
-                        playerView.videoSurfaceView?.scaleY = 1f
-                        zoomScale = 1f
-                        showHud("AUTO FIT — ORIGINAL RATIO")
-                    }
-                    2 -> {
-                        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        showHud("CROP — FILL SCREEN")
-                    }
-                    3, 4, 5 -> {
-                        val ratio = when (which) {
-                            3 -> 16f / 9f
-                            4 -> 21f / 9f
-                            else -> 4f / 3f
-                        }
-                        val video = player?.videoSize
-                        if (video == null || video.width <= 0 || video.height <= 0) {
-                            showHud("VIDEO SIZE NOT READY")
-                        } else {
-                            val source = video.width.toFloat() / video.height
-                            val sx = if (source > ratio) ratio / source else 1f
-                            val sy = if (source < ratio) source / ratio else 1f
-                            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            playerView.videoSurfaceView?.scaleX = sx
-                            playerView.videoSurfaceView?.scaleY = sy
-                            zoomScale = 1f
-                            showHud("ASPECT ${options[which]}")
-                        }
-                    }
+    private fun cycleAspectRatio() {
+        val video = player?.videoSize
+        val modes = arrayOf("AUTO / ORIGINAL", "CROP / FILL", "16:9", "21:9", "4:3")
+        resizeIndex = (resizeIndex + 1) % modes.size
+
+        when (resizeIndex) {
+            0 -> {
+                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                playerView.videoSurfaceView?.scaleX = 1f
+                playerView.videoSurfaceView?.scaleY = 1f
+                zoomScale = 1f
+            }
+            1 -> {
+                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                playerView.videoSurfaceView?.scaleX = 1f
+                playerView.videoSurfaceView?.scaleY = 1f
+                zoomScale = 1f
+            }
+            else -> {
+                if (video == null || video.width <= 0 || video.height <= 0) {
+                    resizeIndex = 0
+                    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    playerView.videoSurfaceView?.scaleX = 1f
+                    playerView.videoSurfaceView?.scaleY = 1f
+                    zoomScale = 1f
+                    showHud("VIDEO SIZE NOT READY")
+                    return
                 }
-            }.setNegativeButton("CLOSE", null).show()
+                val ratio = when (resizeIndex) {
+                    2 -> 16f / 9f
+                    3 -> 21f / 9f
+                    else -> 4f / 3f
+                }
+                val source = video.width.toFloat() / video.height
+                val sx = if (source > ratio) ratio / source else 1f
+                val sy = if (source < ratio) source / ratio else 1f
+                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                playerView.videoSurfaceView?.scaleX = sx
+                playerView.videoSurfaceView?.scaleY = sy
+                zoomScale = 1f
+            }
+        }
+        showHud("RATIO  •  ${modes[resizeIndex]}")
     }
 
     private fun itBookmarkUpdate(saved: Boolean) {
