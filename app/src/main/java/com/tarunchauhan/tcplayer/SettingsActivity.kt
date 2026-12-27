@@ -333,7 +333,7 @@ class SettingsActivity : Activity() {
                 .setSingleChoiceItems(options.map { it.first }.toTypedArray(), selected) { dialog, which ->
                     prefs.edit().putInt(key, options[which].second).apply()
                     dialog.dismiss()
-                    Toast.makeText(this, "\${options[which].first} selected", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "${options[which].first} selected", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
@@ -345,7 +345,7 @@ class SettingsActivity : Activity() {
         val label = text("", 14f, fg)
         val current = prefs.getFloat(key, default).coerceIn(min, max)
         fun display(value: Float) {
-            label.text = if (suffix == "%") "\$title  •  \${(value * 100).toInt()}%" else "\$title  •  \${"%.2f".format(value)}\$suffix"
+            label.text = if (suffix == "%") "$title  •  ${(value * 100).toInt()}%" else "$title  •  ${"%.2f".format(value)}$suffix"
         }
         display(current)
         box.addView(label)
