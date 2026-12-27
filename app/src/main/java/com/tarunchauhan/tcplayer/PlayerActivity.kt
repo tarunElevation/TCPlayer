@@ -83,6 +83,7 @@ class PlayerActivity : Activity() {
     private var loopA = -1L
     private var loopB = -1L
     private var resizeIndex = 0
+    private var aspectModeIndex = 0
     private val resizeModes = intArrayOf(
         AspectRatioFrameLayout.RESIZE_MODE_FIT,
         AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
@@ -493,9 +494,9 @@ class PlayerActivity : Activity() {
     private fun cycleAspectRatio() {
         val video = player?.videoSize
         val modes = arrayOf("AUTO / ORIGINAL", "CROP / FILL", "16:9", "21:9", "4:3")
-        resizeIndex = (resizeIndex + 1) % modes.size
+        aspectModeIndex = (aspectModeIndex + 1) % modes.size
 
-        when (resizeIndex) {
+        when (aspectModeIndex) {
             0 -> {
                 playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 playerView.videoSurfaceView?.scaleX = 1f
@@ -510,7 +511,7 @@ class PlayerActivity : Activity() {
             }
             else -> {
                 if (video == null || video.width <= 0 || video.height <= 0) {
-                    resizeIndex = 0
+                    aspectModeIndex = 0
                     playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     playerView.videoSurfaceView?.scaleX = 1f
                     playerView.videoSurfaceView?.scaleY = 1f
@@ -518,7 +519,7 @@ class PlayerActivity : Activity() {
                     showHud("VIDEO SIZE NOT READY")
                     return
                 }
-                val ratio = when (resizeIndex) {
+                val ratio = when (aspectModeIndex) {
                     2 -> 16f / 9f
                     3 -> 21f / 9f
                     else -> 4f / 3f
@@ -532,7 +533,7 @@ class PlayerActivity : Activity() {
                 zoomScale = 1f
             }
         }
-        showHud("RATIO  •  ${modes[resizeIndex]}")
+        showHud("RATIO  •  ${modes[aspectModeIndex]}")
     }
 
     private fun itBookmarkUpdate(saved: Boolean) {
@@ -1059,7 +1060,7 @@ class PlayerActivity : Activity() {
             hudBadge?.text = msg
             hudBadge?.visibility = View.VISIBLE
             ui.removeCallbacks(hideHudRunnable)
-            ui.postDelayed(hideHudRunnable, 950L)
+            ui.postDelayed(hideHudRunnable, 1800L)
         }
     }
 
