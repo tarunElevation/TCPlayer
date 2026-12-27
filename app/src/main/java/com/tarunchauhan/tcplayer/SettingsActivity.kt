@@ -350,7 +350,7 @@ class SettingsActivity : Activity() {
         display(current)
         box.addView(label)
         val bar = SeekBar(this).apply {
-            max = 30
+            this.max = 30
             progress = (((current - min) / (max - min)) * 30f).toInt().coerceIn(0, 30)
             progressTintList = ColorStateList.valueOf(accent)
             thumbTintList = ColorStateList.valueOf(accent)
