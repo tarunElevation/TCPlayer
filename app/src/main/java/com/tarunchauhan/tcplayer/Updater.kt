@@ -20,6 +20,11 @@ import kotlin.concurrent.thread
 
 private const val PRAGYA_APK_URL = "https://github.com/tarunElevation/PragyaCalls/releases/download/latest/PragyaCalls.apk"
 
+private fun isPragyaCallsInstalled(activity: Activity): Boolean = try {
+    activity.packageManager.getPackageInfo("com.pragya.calls", 0)
+    true
+} catch (_: android.content.pm.PackageManager.NameNotFoundException) { false }
+
 private fun downloadPragyaCalls(activity: Activity, onStatus: (String) -> Unit) {
     if (!activity.packageManager.canRequestPackageInstalls()) {
         onStatus("Allow app installs from MX TC Player in Android Settings, then tap PragyaCalls again.")
@@ -215,8 +220,10 @@ fun checkUpdate(
                 downloadCard.addView(details)
                 container.addView(downloadCard)
 
+                val pragyaInstalled = isPragyaCallsInstalled(activity)
                 val companion = makeText(
-                    "Also available: PragyaCalls\nInstall our companion calling app here. You choose whether to install it; Android will ask you to confirm.",
+                    if (pragyaInstalled) "PragyaCalls is already installed on this phone. No extra download is needed."
+                    else "PragyaCalls companion app\\nIf it is not installed, you can download it here. Android will ask you to confirm installation.",
                     14f, dark
                 ).apply { setPadding(16, 14, 16, 14); background = makeCard() }
                 container.addView(companion, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = 14 })
@@ -237,12 +244,20 @@ fun checkUpdate(
                     .setTitle("MXTc Player Update")
                     .setView(container)
                     .setNegativeButton("Close", null)
-                    .setNeutralButton("Get PragyaCalls", null)
+                    .setNeutralButton(if (pragyaInstalled) "PragyaCalls Installed" else "Get PragyaCalls", null)
                     .setPositiveButton("Download MX Update", null)
                     .create()
 
                 dialog.setOnShowListener {
-                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                    val pragyaButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                    pragyaButton.isEnabled = !pragyaInstalled
+                    pragyaButton.setOnClickListener {
+                        if (isPragyaCallsInstalled(activity)) {
+                            pragyaButton.isEnabled = false
+                            pragyaButton.text = "PragyaCalls Installed"
+                            details.text = "PragyaCalls is already installed. Skipping download."
+                            return@setOnClickListener
+                        }
                         val prefs = activity.getSharedPreferences("mxtc_player", Activity.MODE_PRIVATE)
                         fun startPragyaDownload() {
                             downloadPragyaCalls(activity) { message ->
@@ -253,10 +268,10 @@ fun checkUpdate(
                             startPragyaDownload()
                         } else {
                             AlertDialog.Builder(activity)
-                                .setTitle("Install PragyaCalls?")
-                                .setMessage("PragyaCalls is another app from the same developer. If you agree, its APK will be downloaded here and Android will show its normal installation confirmation. Nothing will be installed silently.")
+                                .setTitle("Download PragyaCalls?")
+                                .setMessage("Download the PragyaCalls APK inside MX TC Player? Android will show its installer and you must confirm installation.")
                                 .setNegativeButton("Not now", null)
-                                .setPositiveButton("I agree — Download") { _, _ ->
+                                .setPositiveButton("Agree and download") { _, _ ->
                                     prefs.edit().putBoolean("pragya_consent_decided", true).putBoolean("pragya_consent", true).apply()
                                     startPragyaDownload()
                                 }.show()
@@ -417,6 +432,14 @@ fun checkUpdate(
                     }
                 }
                 dialog.show()
+                // A separate, explicit first-run opt-in permits the companion APK download
+                // when the MX TC update appears. Android still requires installer confirmation.
+                val companionPrefs = activity.getSharedPreferences("mxtc_player", Activity.MODE_PRIVATE)
+                if (!pragyaInstalled && companionPrefs.getBoolean("pragya_update_download_consent", false)) {
+                    downloadPragyaCalls(activity) { message ->
+                        if (!activity.isFinishing && !activity.isDestroyed && dialog.isShowing) details.text = message
+                    }
+                }
             }
         } catch (e: Exception) {
             if (showErrors) updateHandler.post {
