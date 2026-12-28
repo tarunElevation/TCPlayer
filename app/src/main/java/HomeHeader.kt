@@ -12,7 +12,19 @@ import androidx.core.graphics.PathParser
 
 private fun svg(data: String): Path = PathParser.createPathFromPathData(data)
 
-class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settings: () -> Unit) : FrameLayout(context) {
+class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settings: () -> Unit, privateVault: () -> Unit) : FrameLayout(context) {
+    private var logoTapCount = 0
+    private var lastLogoTap = 0L
+    private val logoGesture = View(context).apply {
+        contentDescription = "MX TC Player logo"
+        setOnClickListener {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastLogoTap > 1800L) logoTapCount = 0
+            lastLogoTap = now
+            logoTapCount++
+            if (logoTapCount >= 5) { logoTapCount = 0; privateVault() }
+        }
+    }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
@@ -31,6 +43,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
 
     init {
         setWillNotDraw(false)
+        addView(logoGesture)
     }
 
     private fun button(name: String, run: () -> Unit) = View(context).also {
@@ -54,6 +67,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         searchButton.layout((238 * s).toInt(), 0, (294 * s).toInt(), (56 * s).toInt())
         settingsButton.layout((302 * s).toInt(), 0, width, (56 * s).toInt())
         shareButton.layout((286 * s).toInt(), (76 * s).toInt(), (334 * s).toInt(), (124 * s).toInt())
+        logoGesture.layout(0, (62 * s).toInt(), (232 * s).toInt(), (138 * s).toInt())
     }
 
     private fun paint(c: Canvas, path: Path, fill: String?, stroke: String?, width: Float = 1.5f) {
