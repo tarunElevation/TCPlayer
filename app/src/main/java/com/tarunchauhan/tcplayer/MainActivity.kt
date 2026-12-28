@@ -594,7 +594,6 @@ class MainActivity : Activity() {
         applyPrivacy()
         super.onResume()
         scheduleAutomaticUpdateCheck()
-        schedulePragyaCallsPromotion()
         openingPlayer = false
         if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
             loadVideos()
@@ -607,7 +606,6 @@ class MainActivity : Activity() {
             .putBoolean("media_permission_flow_done", true).apply()
         if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) loadVideos()
         // The optional app suggestion appears after the permission choice, never as a condition for access.
-        schedulePragyaCallsPromotion()
     }
 
     private fun matchesCategory(item: VideoItem): Boolean {
