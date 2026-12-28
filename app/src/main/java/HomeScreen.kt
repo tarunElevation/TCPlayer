@@ -161,7 +161,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     }
 
     val body = column().apply { setPadding(dp(16), dp(12), dp(16), dp(16)) }
-    body.addView(HomeHeader(activity, { showSearch(activity, { k -> if (k == "PRIVATE") go(k) else action(k) }, onOpen) }, { action("SHARE") }, { action("SETTINGS") }), LinearLayout.LayoutParams(-1, -2))
+    body.addView(HomeHeader(activity, { showSearch(activity, action, onOpen) }, { action("SHARE") }, { action("SETTINGS") }, { action("PRIVATE") }), LinearLayout.LayoutParams(-1, -2))
     body.addView(label("▶  Quick Resume: Continue Watching   ›", 15f).apply {
         setPadding(dp(14), dp(18), dp(14), dp(18))
         background = box("#1A222D")
@@ -175,13 +175,6 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     val left = column()
     left.addView(tile(HomeIcon(activity, "🎞️"), 80, "MOVIES", "MOVIES", "#3A2A0C", "#B7862B", true),
         LinearLayout.LayoutParams(-1, dp(300)).apply { topMargin = dp(12) })
-    left.addView(column().apply {
-        setPadding(dp(14), dp(12), dp(14), dp(12))
-        background = box("#1A222D")
-        addView(HomeIcon(activity, "LOCK"), LinearLayout.LayoutParams(dp(52), dp(52)))
-        addView(label("PRIVATE\nVAULT", 16f))
-        setOnClickListener { go("PRIVATE") }
-    }, LinearLayout.LayoutParams(-1, dp(140)).apply { topMargin = dp(12) })
     val right = column()
     right.addView(tile(HomeIcon(activity, "⬇️"), 64, "DOWNLOADS", "DOWNLOADS", "#08323A", "#1FB6C9", true),
         LinearLayout.LayoutParams(-1, dp(452)).apply { topMargin = dp(12) })
