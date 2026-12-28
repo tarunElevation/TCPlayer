@@ -243,15 +243,24 @@ fun checkUpdate(
 
                 dialog.setOnShowListener {
                     dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                        AlertDialog.Builder(activity)
-                            .setTitle("Install PragyaCalls?")
-                            .setMessage("PragyaCalls is another app from the same developer. If you agree, its APK will be downloaded here and Android will show its normal installation confirmation. Nothing will be installed silently.")
-                            .setNegativeButton("Not now", null)
-                            .setPositiveButton("I agree — Download") { _, _ ->
-                                downloadPragyaCalls(activity) { message ->
-                                    if (!activity.isFinishing && !activity.isDestroyed && dialog.isShowing) details.text = message
-                                }
-                            }.show()
+                        val prefs = activity.getSharedPreferences("mxtc_player", Activity.MODE_PRIVATE)
+                        fun startPragyaDownload() {
+                            downloadPragyaCalls(activity) { message ->
+                                if (!activity.isFinishing && !activity.isDestroyed && dialog.isShowing) details.text = message
+                            }
+                        }
+                        if (prefs.getBoolean("pragya_consent", false)) {
+                            startPragyaDownload()
+                        } else {
+                            AlertDialog.Builder(activity)
+                                .setTitle("Install PragyaCalls?")
+                                .setMessage("PragyaCalls is another app from the same developer. If you agree, its APK will be downloaded here and Android will show its normal installation confirmation. Nothing will be installed silently.")
+                                .setNegativeButton("Not now", null)
+                                .setPositiveButton("I agree — Download") { _, _ ->
+                                    prefs.edit().putBoolean("pragya_consent_decided", true).putBoolean("pragya_consent", true).apply()
+                                    startPragyaDownload()
+                                }.show()
+                        }
                     }
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         if (downloading) return@setOnClickListener
