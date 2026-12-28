@@ -416,6 +416,7 @@ class MainActivity : Activity() {
 
         addHomeScreen(this, { openingPlayer = true }) { a -> when (a) { "SEARCH" -> { search.visibility = View.VISIBLE; catScroll.visibility = View.VISIBLE }; "SETTINGS" -> openSettingsDialog(); "SHARE" -> openShareDialog(); "PRIVATE" -> unlockPrivate(); else -> if (a.startsWith("SET:")) openSettingsDialog(a.drop(4)) else showCategory(a) } }
         showSubscribeOnce()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ showPragyaCallsConsent() }, 15000L)
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(permission), 1)
         }
@@ -434,6 +435,17 @@ class MainActivity : Activity() {
         }, 2500L)
     }
 
+    private fun showPragyaCallsConsent() {
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        if (prefs.getBoolean("pragya_consent_decided", false) || isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle("Discover PragyaCalls")
+            .setMessage("We also offer PragyaCalls, our companion calling app. Would you like MX TC Player to offer its download and installation from the in-app update screen? You stay in control, and Android will always ask you to confirm before installing.")
+            .setPositiveButton("Yes, show PragyaCalls") { _, _ -> prefs.edit().putBoolean("pragya_consent_decided", true).putBoolean("pragya_consent", true).apply() }
+            .setNegativeButton("Not now") { _, _ -> prefs.edit().putBoolean("pragya_consent_decided", true).putBoolean("pragya_consent", false).apply() }
+            .setOnCancelListener { prefs.edit().putBoolean("pragya_consent_decided", true).apply() }
+            .show()
+    }
     private fun showSubscribeOnce() {
         val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         if (prefs.getBoolean("subscribe_shown", false)) return
