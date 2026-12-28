@@ -38,7 +38,6 @@ fun showSearch(activity: Activity, action: (String) -> Unit, onOpen: () -> Unit)
         setting("Auto Blur", "Auto Blur", "ब्लर"),
         setting("आवाज़ से गाली Mute", "आवाज़", "awaaz gali voice speech mute"),
         Hit("♫  Playlist", "playlist प्लेलिस्ट", null, 0L) { showPlaylist(activity, onOpen) },
-        Hit("🔒  Private Vault", "private vault lock प्राइवेट", null, 0L) { action("PRIVATE") },
         Hit("⤴  Share App", "share शेयर", null, 0L) { action("SHARE") }
     )
     val videos = mutableListOf<Hit>()
