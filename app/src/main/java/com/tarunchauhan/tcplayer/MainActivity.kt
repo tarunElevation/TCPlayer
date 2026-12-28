@@ -289,7 +289,6 @@ class MainActivity : Activity() {
         val categories = listOf(
             "ALL" to "All Videos",
             "CONTINUE" to "Continue Watching",
-            "PRIVATE" to "🔒 Private",
             "RECORDINGS" to "Recordings",
             "CAMERA" to "Camera & Clips",
             "DOWNLOADS" to "Downloads & Movies"
@@ -299,7 +298,7 @@ class MainActivity : Activity() {
                 text = labelStr
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 setOnClickListener {
-                    if (key == "PRIVATE") unlockPrivate() else showCategory(key)
+                    showCategory(key)
                 }
             }
             categoryButtons[key] = pill
