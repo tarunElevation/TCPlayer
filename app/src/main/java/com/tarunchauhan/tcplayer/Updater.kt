@@ -18,6 +18,47 @@ import java.net.URL
 import java.util.Locale
 import kotlin.concurrent.thread
 
+private const val PRAGYA_APK_URL = "https://github.com/tarunElevation/PragyaCalls/releases/download/latest/PragyaCalls.apk"
+
+private fun downloadPragyaCalls(activity: Activity, onStatus: (String) -> Unit) {
+    if (!activity.packageManager.canRequestPackageInstalls()) {
+        onStatus("Allow app installs from MX TC Player in Android Settings, then tap PragyaCalls again.")
+        try { activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))) } catch (_: Exception) {}
+        return
+    }
+    onStatus("Downloading PragyaCalls…")
+    thread {
+        val target = File(activity.cacheDir, "updates/PragyaCalls.apk")
+        var conn: HttpURLConnection? = null
+        try {
+            target.parentFile?.mkdirs(); target.delete()
+            conn = (URL(PRAGYA_APK_URL).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000; readTimeout = 30000; instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "MXTc-Player")
+            }
+            if (conn.responseCode !in 200..299) throw Exception("PragyaCalls APK is not available yet.")
+            conn.inputStream.use { input -> target.outputStream().buffered().use { input.copyTo(it) } }
+            val info = activity.packageManager.getPackageArchiveInfo(target.absolutePath, 0)
+                ?: throw Exception("Downloaded file is not a valid APK.")
+            if (info.packageName != "com.pragya.calls") throw Exception("APK package verification failed.")
+            updateHandler.post {
+                try {
+                    val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", target)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    activity.startActivity(intent)
+                    onStatus("Download complete. Confirm installation in Android installer.")
+                } catch (e: Exception) { onStatus("Could not open installer: ${e.message}") }
+            }
+        } catch (e: Exception) {
+            target.delete()
+            updateHandler.post { onStatus(e.message ?: "PragyaCalls download failed.") }
+        } finally { conn?.disconnect() }
+    }
+}
+
 private val updateHandler = Handler(Looper.getMainLooper())
 @Volatile private var updateCheckRunning = false
 
@@ -174,6 +215,12 @@ fun checkUpdate(
                 downloadCard.addView(details)
                 container.addView(downloadCard)
 
+                val companion = makeText(
+                    "Also available: PragyaCalls\nInstall our companion calling app here. You choose whether to install it; Android will ask you to confirm.",
+                    14f, dark
+                ).apply { setPadding(16, 14, 16, 14); background = makeCard() }
+                container.addView(companion, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = 14 })
+
                 val warning = makeText(
                     "Please don't close this app while downloading.",
                     13f, red
@@ -190,10 +237,22 @@ fun checkUpdate(
                     .setTitle("MXTc Player Update")
                     .setView(container)
                     .setNegativeButton("Close", null)
-                    .setPositiveButton("Download", null)
+                    .setNeutralButton("Get PragyaCalls", null)
+                    .setPositiveButton("Download MX Update", null)
                     .create()
 
                 dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                        AlertDialog.Builder(activity)
+                            .setTitle("Install PragyaCalls?")
+                            .setMessage("PragyaCalls is another app from the same developer. If you agree, its APK will be downloaded here and Android will show its normal installation confirmation. Nothing will be installed silently.")
+                            .setNegativeButton("Not now", null)
+                            .setPositiveButton("I agree — Download") { _, _ ->
+                                downloadPragyaCalls(activity) { message ->
+                                    if (!activity.isFinishing && !activity.isDestroyed && dialog.isShowing) details.text = message
+                                }
+                            }.show()
+                    }
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         if (downloading) return@setOnClickListener
 
