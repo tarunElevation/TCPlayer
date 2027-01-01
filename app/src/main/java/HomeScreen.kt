@@ -179,10 +179,10 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     })
 
     val left = column()
-    left.addView(tile(HomeIcon(activity, "🎞️"), 80, "MOVIES", "MOVIES", "#3A2A0C", "#B7862B", true),
+    left.addView(tile(HomeIcon(activity, "🎞️"), 80, "MOVIES", "MOVIES", "#171A18", "#D6B879", true),
         LinearLayout.LayoutParams(-1, dp(300)).apply { topMargin = dp(12) })
     val right = column()
-    right.addView(tile(HomeIcon(activity, "⬇️"), 64, "DOWNLOADS", "DOWNLOADS", "#08323A", "#1FB6C9", true),
+    right.addView(tile(HomeIcon(activity, "⬇️"), 64, "DOWNLOADS", "DOWNLOADS", "#102326", "#16B8A6", true),
         LinearLayout.LayoutParams(-1, dp(452)).apply { topMargin = dp(12) })
     body.addView(LinearLayout(activity).apply {
         addView(left, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
@@ -202,7 +202,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
                 } catch (_: Exception) {
                     label("▶", 22f)
                 }
-                row.addView(tile(icon, 36, name, "APP:$id", "#24143D", "#8B5CF6", false),
+                row.addView(tile(icon, 36, name, "APP:$id", "#121F20", "#16B8A6", false),
                     LinearLayout.LayoutParams(0, dp(200), 1f).apply { if (i == 0) rightMargin = dp(6) else leftMargin = dp(6) })
             }
             if (pair.size == 1) row.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(6) })
@@ -213,7 +213,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         setPadding(dp(16), dp(24), dp(16), dp(4))
     }.let { head ->
         column().apply {
-            background = box("#1A222D")
+            background = box("#12191D", "#263238")
             addView(HomeIcon(activity, "REC"), LinearLayout.LayoutParams(dp(56), dp(56)).apply { setMargins(dp(16), dp(14), 0, 0) }); addView(head)
             val count = label("", 12f, "#94A3B8").apply { setPadding(dp(16), 0, dp(16), dp(20)) }
             addView(count)
