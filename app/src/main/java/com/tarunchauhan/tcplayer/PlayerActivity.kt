@@ -35,6 +35,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.google.mlkit.nl.languageid.LanguageIdentification
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.Translator
+import com.google.mlkit.nl.translate.TranslatorOptions
+import com.google.mlkit.common.model.DownloadConditions
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -816,6 +821,7 @@ class PlayerActivity : Activity() {
                 val bad = on && cueGroup.cues.any { hasBadWord(it.text?.toString() ?: "") }
                 subMute = bad
                 applyMute(exo)
+                handleAiSubtitleTranslation(cueGroup.cues.mapNotNull { it.text?.toString()?.takeIf(String::isNotBlank) }.joinToString("\\n"))
             }
         })
 
@@ -839,6 +845,73 @@ class PlayerActivity : Activity() {
     }
 
     private var resumedKey: String? = null
+
+    private var aiTranslator: Translator? = null
+    private var aiLanguageIdentifier: com.google.mlkit.nl.languageid.LanguageIdentifier? = null
+    private var aiSubtitleView: TextView? = null
+    private var lastAiSubtitle = ""
+    private var aiTranslateBusy = false
+
+    private fun handleAiSubtitleTranslation(text: String) {
+        val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+        if (!prefs.getBoolean("ai_subtitle_translate", false) || text.isBlank()) {
+            aiSubtitleView?.visibility = View.GONE
+            return
+        }
+        if (text == lastAiSubtitle || aiTranslateBusy) return
+        lastAiSubtitle = text
+        aiTranslateBusy = true
+        val target = if (prefs.getInt("ai_translate_target", 0) == 0) "hi" else "en"
+        val identifier = aiLanguageIdentifier ?: LanguageIdentification.getClient().also { aiLanguageIdentifier = it }
+        identifier.identifyLanguage(text).addOnSuccessListener { detected ->
+            val source = if (detected == "und") "en" else detected
+            if (source == target) {
+                showAiSubtitle(text)
+                aiTranslateBusy = false
+                return@addOnSuccessListener
+            }
+            val options = TranslatorOptions.Builder()
+                .setSourceLanguage(source)
+                .setTargetLanguage(target)
+                .build()
+            val translator = Translation.getClient(options)
+            aiTranslator?.close()
+            aiTranslator = translator
+            translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                .addOnSuccessListener {
+                    translator.translate(text)
+                        .addOnSuccessListener { translated -> showAiSubtitle(translated); aiTranslateBusy = false }
+                        .addOnFailureListener { aiTranslateBusy = false; showHud("AI TRANSLATION FAILED") }
+                }
+                .addOnFailureListener { aiTranslateBusy = false; showHud("AI MODEL DOWNLOAD FAILED") }
+        }.addOnFailureListener {
+            aiTranslateBusy = false
+            showHud("AI LANGUAGE DETECTION FAILED")
+        }
+    }
+
+    private fun showAiSubtitle(text: String) {
+        ui.post {
+            if (isFinishing || isDestroyed) return@post
+            val label = aiSubtitleView ?: TextView(this).also { view ->
+                view.textSize = 19f
+                view.gravity = Gravity.CENTER
+                view.setTextColor(Color.WHITE)
+                view.setPadding(dp(14), dp(8), dp(14), dp(8))
+                view.background = GradientDrawable().apply {
+                    setColor(0xCC080B0E.toInt())
+                    cornerRadius = dp(12).toFloat()
+                }
+                root.addView(view, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                    leftMargin = dp(22); rightMargin = dp(22); bottomMargin = dp(90)
+                })
+                aiSubtitleView = view
+            }
+            label.text = text
+            label.visibility = View.VISIBLE
+        }
+    }
+
 
     private val badWords = setOf(
         "fuck", "fucking", "fucker", "motherfucker", "shit", "bitch", "bastard", "asshole",
