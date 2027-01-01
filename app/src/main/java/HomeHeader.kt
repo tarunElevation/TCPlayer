@@ -8,6 +8,13 @@ import android.graphics.Path
 import android.graphics.Typeface
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import java.net.URL
+import kotlin.concurrent.thread
 import androidx.core.graphics.PathParser
 
 private fun svg(data: String): Path = PathParser.createPathFromPathData(data)
@@ -40,10 +47,39 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
     private val searchButton = button("Search", search)
     private val settingsButton = button("Settings", settings)
     private val shareButton = button("Share", share)
+    private val profileAvatar = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#344155"))
+            setStroke(1.8f, Color.parseColor("#A78BFA"))
+        }
+        clipToOutline = true
+        contentDescription = "Account profile photo"
+        setImageDrawable(GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#344155"))
+        })
+        setOnClickListener { settings() }
+    }
+    private val profileName = TextView(context).apply {
+        textSize = 17f
+        setTextColor(Color.WHITE)
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        contentDescription = "Account name"
+        setOnClickListener { settings() }
+    }
+    private val profilePrefs = context.getSharedPreferences("mxtc_player", Context.MODE_PRIVATE)
 
     init {
         setWillNotDraw(false)
         addView(logoGesture)
+        addView(profileAvatar)
+        addView(profileName)
+        bindAccountProfile()
     }
 
     private fun button(name: String, run: () -> Unit) = View(context).also {
@@ -59,6 +95,8 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         searchButton.measure(exact(56 * s), exact(56 * s))
         settingsButton.measure(exact(56 * s), exact(56 * s))
         shareButton.measure(exact(48 * s), exact(48 * s))
+        profileAvatar.measure(exact(34 * s), exact(34 * s))
+        profileName.measure(exact(145 * s), exact(34 * s))
         setMeasuredDimension(w, (146 * s).toInt())
     }
 
@@ -68,6 +106,38 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         settingsButton.layout((302 * s).toInt(), 0, width, (56 * s).toInt())
         shareButton.layout((286 * s).toInt(), (76 * s).toInt(), (334 * s).toInt(), (124 * s).toInt())
         logoGesture.layout(0, (62 * s).toInt(), (232 * s).toInt(), (138 * s).toInt())
+        profileAvatar.layout((23 * s).toInt(), (7 * s).toInt(), (57 * s).toInt(), (41 * s).toInt())
+        profileName.layout((67 * s).toInt(), (7 * s).toInt(), (212 * s).toInt(), (41 * s).toInt())
+    }
+
+
+    private fun bindAccountProfile() {
+        val customName = profilePrefs.getString("profile_name", "").orEmpty().trim()
+        val googleName = profilePrefs.getString("google_name", "").orEmpty().trim()
+        val email = profilePrefs.getString("google_email", "").orEmpty().trim()
+        val accountName = customName.ifBlank { googleName }.ifBlank {
+            email.substringBefore("@").replace(".", " ").replace("_", " ").replace("-", " ")
+                .split(Regex("\\s+")).filter { it.isNotBlank() }
+                .joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
+        }
+        profileName.text = accountName.ifBlank { "Connect Google" }
+
+        val customPhoto = profilePrefs.getString("profile_photo_uri", "").orEmpty()
+        val googlePhoto = profilePrefs.getString("google_photo", "").orEmpty()
+        thread {
+            try {
+                val bitmap = when {
+                    customPhoto.isNotBlank() -> context.contentResolver.openInputStream(Uri.parse(customPhoto))
+                        ?.use { BitmapFactory.decodeStream(it) }
+                    googlePhoto.isNotBlank() -> URL(googlePhoto).openConnection().apply {
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                    }.getInputStream().use { BitmapFactory.decodeStream(it) }
+                    else -> null
+                }
+                if (bitmap != null) post { profileAvatar.setImageBitmap(bitmap) }
+            } catch (_: Exception) { }
+        }
     }
 
     private fun paint(c: Canvas, path: Path, fill: String?, stroke: String?, width: Float = 1.5f) {
