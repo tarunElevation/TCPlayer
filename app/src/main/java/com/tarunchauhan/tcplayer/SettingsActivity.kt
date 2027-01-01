@@ -118,6 +118,7 @@ class SettingsActivity : Activity() {
             Triple("Gestures & Controls", "Swipe and touch sensitivity", "✣"),
             Triple("Library & Folders", "Video library layout", "▦"),
             Triple("Appearance & Theme", "Theme and visual preferences", "◐"),
+            Triple("Profile", "Google account, display name and profile photo", "◎"),
             Triple("Privacy & Security", "Capture and recent-app privacy", "◆"),
             Triple("Advanced", "Smart filters, cache and app tools", "⚙")
         )
@@ -193,6 +194,46 @@ class SettingsActivity : Activity() {
         body.addView(header)
 
         when (name) {
+            "Profile" -> {
+                section("YOUR PLAYER PROFILE")
+                val currentName = prefs.getString("profile_name", "").orEmpty().ifBlank { prefs.getString("google_name", "").orEmpty() }
+                val email = prefs.getString("google_email", "").orEmpty()
+                row("Display Name", currentName.ifBlank { "Not set" }) {
+                    val input = EditText(this).apply { hint = "Enter the name shown on Home"; setText(prefs.getString("profile_name", "").orEmpty()); setSingleLine() }
+                    AlertDialog.Builder(this).setTitle("Change Profile Name").setView(input)
+                        .setPositiveButton("Save") { _, _ -> prefs.edit().putString("profile_name", input.text.toString().trim()).apply(); changed = true; report(RESULT_OK); openCategory("Profile") }
+                        .setNegativeButton("Cancel", null).show()
+                }
+                row("Profile Photo", "Choose a picture from this device") {
+                    val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "image/*" }
+                    startActivityForResult(pick, 31)
+                }
+                row("Use Google Photo", "Remove the custom photo and use your Google profile picture") {
+                    prefs.edit().remove("profile_photo_uri").apply(); changed = true; report(RESULT_OK)
+                    Toast.makeText(this, "Google profile photo selected", Toast.LENGTH_SHORT).show(); openCategory("Profile")
+                }
+                row("Google Account", email.ifBlank { "Not connected" }) {
+                    AlertDialog.Builder(this).setTitle("Connect Google Account")
+                        .setMessage("Choose a Google account to show its profile name and photo. No SMS OTP is used.")
+                        .setPositiveButton("Continue") { _, _ ->
+                            val options = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN).requestEmail().build()
+                            startActivityForResult(com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this, options).signInIntent, 9)
+                        }.setNegativeButton("Cancel", null).show()
+                }
+                row("Reset Profile Name", "Use the name from your Google account again") {
+                    prefs.edit().remove("profile_name").apply(); changed = true; report(RESULT_OK)
+                    Toast.makeText(this, "Google account name will be used", Toast.LENGTH_SHORT).show(); openCategory("Profile")
+                }
+                row("Sign Out", "Disconnect the Google profile from this player") {
+                    AlertDialog.Builder(this).setTitle("Disconnect Google Account?").setMessage("Your local videos and settings will stay unchanged.")
+                        .setPositiveButton("Disconnect") { _, _ ->
+                            val options = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN).requestEmail().build()
+                            com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this, options).signOut()
+                            prefs.edit().remove("google_name").remove("google_email").remove("google_photo").remove("profile_name").remove("profile_photo_uri").apply()
+                            changed = true; report(RESULT_OK); recreate()
+                        }.setNegativeButton("Cancel", null).show()
+                }
+            }
             "Playback" -> {
                 section("PLAYBACK")
                 val seeks = listOf(5000L, 10000L, 15000L, 30000L)
@@ -340,6 +381,19 @@ class SettingsActivity : Activity() {
                         .setPositiveButton("OK", null).show()
                 }
             }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 31 && resultCode == RESULT_OK && data?.data != null) {
+            val uri = data.data!!
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            prefs.edit().putString("profile_photo_uri", uri.toString()).apply()
+            changed = true; report(RESULT_OK)
+            Toast.makeText(this, "Profile photo updated", Toast.LENGTH_SHORT).show()
+            openCategory("Profile")
         }
     }
 
