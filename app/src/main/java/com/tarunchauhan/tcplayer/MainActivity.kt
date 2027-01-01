@@ -132,10 +132,10 @@ class MainActivity : Activity() {
 
     private var dark = false
     private var layoutMode = 0
-    private val cBg get() = if (dark) "#080B0E" else "#F2F5F5"
-    private val cCard get() = if (dark) "#12191D" else "#FFFFFF"
-    private val cLine get() = if (dark) "#263238" else "#E0E8E8"
-    private val cText get() = if (dark) "#F4F7F6" else "#11191B"
+    private val cBg get() = if (dark) "#000000" else "#F2F2F5"
+    private val cCard get() = if (dark) "#17171A" else "#FCFCFF"
+    private val cLine get() = if (dark) "#2C2C30" else "#E4E4EA"
+    private val cText get() = if (dark) "#F8FAFC" else "#0F172A"
 
     private fun columns() = if (layoutMode == 1) maxOf(2, resources.configuration.screenWidthDp / 180) else 1
 
@@ -326,7 +326,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        modeToggleBtn = makeText(12f, "#16B8A6", bold = true).apply {
+        modeToggleBtn = makeText(12f, "#0381FE", bold = true).apply {
             text = if (viewModeFolders) "View: Folders" else "▤  Folders"
             background = squircle(cCard, 24)
             setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -416,42 +416,10 @@ class MainActivity : Activity() {
             (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
 
         addHomeScreen(this, { openingPlayer = true }) { a -> when (a) { "SEARCH" -> { search.visibility = View.VISIBLE; catScroll.visibility = View.VISIBLE }; "SETTINGS" -> openSettingsDialog(); "SHARE" -> openShareDialog(); "PRIVATE" -> unlockPrivate(); else -> if (a.startsWith("SET:")) openSettingsDialog(a.drop(4)) else showCategory(a) } }
-        refreshGoogleProfileSilently()
         showSubscribeOnce()
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ showPragyaCallsConsent() }, 15000L)
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(permission), 1)
-        }
-    }
-
-    // Restore the Google profile already approved on this device without showing
-    // an account picker on every launch. First-time connection remains user-controlled
-    // from Settings > Profile.
-    private fun refreshGoogleProfileSilently() {
-        try {
-            val options = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
-                com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN
-            ).requestEmail().build()
-            GoogleSignIn.getClient(this, options).silentSignIn()
-                .addOnCompleteListener(this) { task ->
-                    if (isFinishing || isDestroyed || !task.isSuccessful) return@addOnCompleteListener
-                    val account = task.result ?: return@addOnCompleteListener
-                    val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
-                    val name = account.displayName.orEmpty()
-                    val email = account.email.orEmpty()
-                    val photo = account.photoUrl?.toString().orEmpty()
-                    val changedProfile = prefs.getString("google_name", "").orEmpty() != name ||
-                        prefs.getString("google_email", "").orEmpty() != email ||
-                        prefs.getString("google_photo", "").orEmpty() != photo
-                    if (changedProfile) {
-                        prefs.edit().putString("google_name", name)
-                            .putString("google_email", email)
-                            .putString("google_photo", photo).apply()
-                        recreate()
-                    }
-                }
-        } catch (_: Exception) {
-            // The player remains usable when Google sign-in is unavailable.
         }
     }
 
@@ -504,8 +472,8 @@ class MainActivity : Activity() {
     private fun updateCategoryStyles() {
         categoryButtons.forEach { (key, btn) ->
             val selected = key == activeCategory
-            btn.background = if (selected) squircle("#D6B879", 14) else squircle(cCard, 24)
-            btn.setTextColor(Color.parseColor(if (selected) "#11191B" else cText))
+            btn.background = if (selected) squircle("#0381FE", 14) else squircle(cCard, 24)
+            btn.setTextColor(Color.parseColor(if (selected) "#FFFFFF" else cText))
         }
     }
 

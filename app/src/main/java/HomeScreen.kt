@@ -143,8 +143,8 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
                 oldStatus[1] = w.navigationBarColor
                 oldStatus[2] = w.decorView.systemUiVisibility
             }
-            w.statusBarColor = Color.parseColor("#080B0E")
-            w.navigationBarColor = Color.parseColor("#080B0E")
+            w.statusBarColor = Color.parseColor("#171D26")
+            w.navigationBarColor = Color.parseColor("#171D26")
             w.decorView.systemUiVisibility = 0
         } else {
             w.statusBarColor = oldStatus[0]
@@ -161,12 +161,16 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     }
 
     val body = column().apply { setPadding(dp(16), dp(12), dp(16), dp(16)) }
-    // Always use the requested profile banner; old saved design settings must not restore the legacy header.
-    val header: View = ProfileHomeHeader(activity, { showSearch(activity, action, onOpen) }, { action("SHARE") }, { action("SETTINGS") }, { action("PRIVATE") })
+    val homeDesign = activity.getSharedPreferences("mxtc_player", Context.MODE_PRIVATE).getInt("home_design", 0)
+    val header: View = if (homeDesign == 1) {
+        ProfileHomeHeader(activity, { showSearch(activity, action, onOpen) }, { action("SHARE") }, { action("SETTINGS") }, { action("PRIVATE") })
+    } else {
+        HomeHeader(activity, { showSearch(activity, action, onOpen) }, { action("SHARE") }, { action("SETTINGS") }, { action("PRIVATE") })
+    }
     body.addView(header, LinearLayout.LayoutParams(-1, -2))
     body.addView(label("▶  Quick Resume: Continue Watching   ›", 15f).apply {
         setPadding(dp(14), dp(18), dp(14), dp(18))
-        background = box("#12191D", "#263238")
+        background = box("#1A222D")
         setOnClickListener { go("CONTINUE") }
     }, wide())
     body.addView(label("BROWSE YOUR MEDIA", 13f, "#94A3B8"), wide(18))
@@ -175,10 +179,10 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     })
 
     val left = column()
-    left.addView(tile(HomeIcon(activity, "🎞️"), 80, "MOVIES", "MOVIES", "#171A18", "#D6B879", true),
+    left.addView(tile(HomeIcon(activity, "🎞️"), 80, "MOVIES", "MOVIES", "#3A2A0C", "#B7862B", true),
         LinearLayout.LayoutParams(-1, dp(300)).apply { topMargin = dp(12) })
     val right = column()
-    right.addView(tile(HomeIcon(activity, "⬇️"), 64, "DOWNLOADS", "DOWNLOADS", "#102326", "#16B8A6", true),
+    right.addView(tile(HomeIcon(activity, "⬇️"), 64, "DOWNLOADS", "DOWNLOADS", "#08323A", "#1FB6C9", true),
         LinearLayout.LayoutParams(-1, dp(452)).apply { topMargin = dp(12) })
     body.addView(LinearLayout(activity).apply {
         addView(left, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
@@ -198,7 +202,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
                 } catch (_: Exception) {
                     label("▶", 22f)
                 }
-                row.addView(tile(icon, 36, name, "APP:$id", "#121F20", "#16B8A6", false),
+                row.addView(tile(icon, 36, name, "APP:$id", "#24143D", "#8B5CF6", false),
                     LinearLayout.LayoutParams(0, dp(200), 1f).apply { if (i == 0) rightMargin = dp(6) else leftMargin = dp(6) })
             }
             if (pair.size == 1) row.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(6) })
@@ -209,7 +213,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         setPadding(dp(16), dp(24), dp(16), dp(4))
     }.let { head ->
         column().apply {
-            background = box("#12191D", "#263238")
+            background = box("#1A222D")
             addView(HomeIcon(activity, "REC"), LinearLayout.LayoutParams(dp(56), dp(56)).apply { setMargins(dp(16), dp(14), 0, 0) }); addView(head)
             val count = label("", 12f, "#94A3B8").apply { setPadding(dp(16), 0, dp(16), dp(20)) }
             addView(count)
@@ -218,7 +222,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         }
     }, wide())
 
-    val nav = LinearLayout(activity).apply { setBackgroundColor(Color.parseColor("#080B0E")) }
+    val nav = LinearLayout(activity).apply { setBackgroundColor(Color.parseColor("#121922")) }
     fun navItem(s: String, click: () -> Unit) = nav.addView(label(s, 16f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
         setPadding(0, dp(20), 0, dp(20))
@@ -234,7 +238,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         addView(nav)
     }
     frame.isClickable = true
-    frame.setBackgroundColor(Color.parseColor("#080B0E"))
+    frame.setBackgroundColor(Color.parseColor("#171D26"))
     frame.addView(page)
     homeButton.setOnClickListener { showHome(true) }
 
