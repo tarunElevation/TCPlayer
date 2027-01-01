@@ -25,7 +25,7 @@ private fun isPragyaCallsInstalled(activity: Activity): Boolean = try {
     true
 } catch (_: android.content.pm.PackageManager.NameNotFoundException) { false }
 
-private fun downloadPragyaCalls(activity: Activity, onStatus: (String) -> Unit) {
+fun downloadPragyaCalls(activity: Activity, onStatus: (String) -> Unit) {
     if (!activity.packageManager.canRequestPackageInstalls()) {
         onStatus("Allow app installs from MX TC Player in Android Settings, then tap PragyaCalls again.")
         try { activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))) } catch (_: Exception) {}
@@ -61,6 +61,37 @@ private fun downloadPragyaCalls(activity: Activity, onStatus: (String) -> Unit) 
             target.delete()
             updateHandler.post { onStatus(e.message ?: "PragyaCalls download failed.") }
         } finally { conn?.disconnect() }
+    }
+}
+
+
+fun openPragyaCallsInstaller(activity: Activity) {
+    if (isPragyaCallsInstalled(activity)) {
+        AlertDialog.Builder(activity)
+            .setTitle("PragyaCalls is installed")
+            .setMessage("PragyaCalls is already on this phone. Would you like to open it?")
+            .setNegativeButton("Close", null)
+            .setPositiveButton("Open") { _, _ ->
+                val launch = activity.packageManager.getLaunchIntentForPackage("com.pragya.calls")
+                if (launch != null) activity.startActivity(launch)
+            }.show()
+        return
+    }
+    val status = TextView(activity).apply {
+        text = "MX TC Player will download the APK directly. GitHub will not open."
+        textSize = 14f
+        setPadding(28, 22, 28, 18)
+    }
+    val dialog = AlertDialog.Builder(activity)
+        .setTitle("Get PragyaCalls")
+        .setView(status)
+        .setNegativeButton("Close", null)
+        .create()
+    dialog.show()
+    downloadPragyaCalls(activity) { message ->
+        if (!activity.isFinishing && !activity.isDestroyed && dialog.isShowing) {
+            status.text = message
+        }
     }
 }
 

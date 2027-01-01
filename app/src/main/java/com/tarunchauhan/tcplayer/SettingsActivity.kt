@@ -118,6 +118,7 @@ class SettingsActivity : Activity() {
             Triple("Gestures & Controls", "Swipe and touch sensitivity", "✣"),
             Triple("Library & Folders", "Video library layout", "▦"),
             Triple("Appearance & Theme", "Theme and visual preferences", "◐"),
+            Triple("Profile", "Google account, display name and profile photo", "◎"),
             Triple("Privacy & Security", "Capture and recent-app privacy", "◆"),
             Triple("Advanced", "Smart filters, cache and app tools", "⚙")
         )
@@ -193,6 +194,46 @@ class SettingsActivity : Activity() {
         body.addView(header)
 
         when (name) {
+            "Profile" -> {
+                section("YOUR PLAYER PROFILE")
+                val currentName = prefs.getString("profile_name", "").orEmpty().ifBlank { prefs.getString("google_name", "").orEmpty() }
+                val email = prefs.getString("google_email", "").orEmpty()
+                row("Display Name", currentName.ifBlank { "Not set" }) {
+                    val input = EditText(this).apply { hint = "Enter the name shown on Home"; setText(prefs.getString("profile_name", "").orEmpty()); setSingleLine() }
+                    AlertDialog.Builder(this).setTitle("Change Profile Name").setView(input)
+                        .setPositiveButton("Save") { _, _ -> prefs.edit().putString("profile_name", input.text.toString().trim()).apply(); changed = true; report(RESULT_OK); openCategory("Profile") }
+                        .setNegativeButton("Cancel", null).show()
+                }
+                row("Profile Photo", "Choose a picture from this device") {
+                    val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "image/*" }
+                    startActivityForResult(pick, 31)
+                }
+                row("Use Google Photo", "Remove the custom photo and use your Google profile picture") {
+                    prefs.edit().remove("profile_photo_uri").apply(); changed = true; report(RESULT_OK)
+                    Toast.makeText(this, "Google profile photo selected", Toast.LENGTH_SHORT).show(); openCategory("Profile")
+                }
+                row("Google Account", email.ifBlank { "Not connected" }) {
+                    AlertDialog.Builder(this).setTitle("Connect Google Account")
+                        .setMessage("Choose a Google account to show its profile name and photo. No SMS OTP is used.")
+                        .setPositiveButton("Continue") { _, _ ->
+                            val options = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN).requestEmail().build()
+                            startActivityForResult(com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this, options).signInIntent, 9)
+                        }.setNegativeButton("Cancel", null).show()
+                }
+                row("Reset Profile Name", "Use the name from your Google account again") {
+                    prefs.edit().remove("profile_name").apply(); changed = true; report(RESULT_OK)
+                    Toast.makeText(this, "Google account name will be used", Toast.LENGTH_SHORT).show(); openCategory("Profile")
+                }
+                row("Sign Out", "Disconnect the Google profile from this player") {
+                    AlertDialog.Builder(this).setTitle("Disconnect Google Account?").setMessage("Your local videos and settings will stay unchanged.")
+                        .setPositiveButton("Disconnect") { _, _ ->
+                            val options = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN).requestEmail().build()
+                            com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this, options).signOut()
+                            prefs.edit().remove("google_name").remove("google_email").remove("google_photo").remove("profile_name").remove("profile_photo_uri").apply()
+                            changed = true; report(RESULT_OK); recreate()
+                        }.setNegativeButton("Cancel", null).show()
+                }
+            }
             "Playback" -> {
                 section("PLAYBACK")
                 val seeks = listOf(5000L, 10000L, 15000L, 30000L)
@@ -312,19 +353,22 @@ class SettingsActivity : Activity() {
                 toggle("Hide in Recents", "Hide app preview (Android 13+)", "hide_recents")
             }
             "Advanced" -> {
-                section("SMART CONTENT FILTER")
-                toggle("Blur Sensitive Visuals", "On-device; a scene may show briefly first", "auto_blur")
-                toggle("Mute Words from Subtitles", "Needs subtitles turned on", "mute_bad_words")
-                toggle("Mute Words from Audio", "Downloads about 90 MB on first use", "speech_mute")
+                section("AI PLAYBACK ASSISTANT")
+                toggle("Blur Sensitive Visuals", "On-device frame scan; hides detected explicit scenes", "auto_blur")
+                toggle("Mute Words from Subtitles", "Detects selected words in subtitle text", "mute_bad_words")
+                toggle("Mute Words from Audio", "On-device speech recognition; downloads language models on first use", "speech_mute")
+                toggle("AI Subtitle Translation", "Translate subtitle lines on-device after language models download", "ai_subtitle_translate")
+                pills("Translate Subtitles To", listOf("Hindi", "English"), prefs.getInt("ai_translate_target", 0).coerceIn(0, 1)) {
+                    prefs.edit().putInt("ai_translate_target", it).apply()
+                }
+                row("AI Privacy", "AI subtitle translation and speech scanning run on this phone; model downloads need internet.") {
+                    AlertDialog.Builder(this).setTitle("On-device AI")
+                        .setMessage("Subtitle translation and speech scanning process video text/audio on this device. Translation models may be downloaded once from Google ML Kit. Your video files are not uploaded by these features.")
+                        .setPositiveButton("OK", null).show()
+                }
                 section("APP & SHARING")
-                row("Discover PragyaCalls", "Download our companion app APK") {
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
-                            "https://github.com/tarunElevation/PragyaCalls/releases/download/latest/PragyaCalls.apk"
-                        )))
-                    } catch (_: Exception) {
-                        Toast.makeText(this, "Could not open the PragyaCalls APK download", Toast.LENGTH_LONG).show()
-                    }
+                row("Install PragyaCalls", "Download and install directly inside MX TC Player") {
+                    openPragyaCallsInstaller(this)
                 }
                 row("Share App", "Download link or APK") { report(2); finish() }
                 row("Codec Info", "Video decoders on this phone") { codecInfo() }
@@ -340,6 +384,35 @@ class SettingsActivity : Activity() {
                         .setPositiveButton("OK", null).show()
                 }
             }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9 && resultCode == RESULT_OK && data != null) {
+            try {
+                val account = com.google.android.gms.auth.api.signin.GoogleSignIn.getSignedInAccountFromIntent(data)
+                    .getResult(com.google.android.gms.common.api.ApiException::class.java)
+                prefs.edit()
+                    .putString("google_name", account.displayName ?: "")
+                    .putString("google_email", account.email ?: "")
+                    .putString("google_photo", account.photoUrl?.toString() ?: "")
+                    .apply()
+                changed = true; report(RESULT_OK)
+                Toast.makeText(this, "Google profile connected", Toast.LENGTH_SHORT).show()
+                openCategory("Profile")
+            } catch (_: Exception) {
+                Toast.makeText(this, "Google profile could not be loaded. Check OAuth setup and try again.", Toast.LENGTH_LONG).show()
+            }
+        }
+        if (requestCode == 31 && resultCode == RESULT_OK && data?.data != null) {
+            val uri = data.data!!
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            prefs.edit().putString("profile_photo_uri", uri.toString()).apply()
+            changed = true; report(RESULT_OK)
+            Toast.makeText(this, "Profile photo updated", Toast.LENGTH_SHORT).show()
+            openCategory("Profile")
         }
     }
 
