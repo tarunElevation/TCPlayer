@@ -277,13 +277,33 @@ class SettingsActivity : Activity() {
                 }
             }
             "Appearance & Theme" -> {
-                section("APPEARANCE")
+                section("APP THEME")
                 pills("Theme Mode", listOf("Auto", "Light", "Dark"),
                     prefs.getInt("theme", 0).coerceIn(0, 2)) {
                     prefs.edit().putInt("theme", it).apply()
                     changed = true
                     report(RESULT_OK)
                     recreate()
+                }
+                section("HOME SCREEN DESIGN")
+                pills("Choose Home Screen", listOf("Original", "Cinematic"),
+                    prefs.getInt("home_design", 0).coerceIn(0, 1)) {
+                    prefs.edit().putInt("home_design", it).apply()
+                    changed = true
+                    report(RESULT_OK)
+                    Toast.makeText(this, if (it == 0) "Original home design selected" else "Cinematic home design selected", Toast.LENGTH_SHORT).show()
+                }
+                row("Original Design", "Keep your existing MX TC Player home screen") {
+                    prefs.edit().putInt("home_design", 0).apply()
+                    changed = true
+                    report(RESULT_OK)
+                    Toast.makeText(this, "Original home design selected", Toast.LENGTH_SHORT).show()
+                }
+                row("Cinematic Design", "Profile greeting and gold-teal MX TC Player branding") {
+                    prefs.edit().putInt("home_design", 1).apply()
+                    changed = true
+                    report(RESULT_OK)
+                    Toast.makeText(this, "Cinematic home design selected", Toast.LENGTH_SHORT).show()
                 }
             }
             "Privacy & Security" -> {
