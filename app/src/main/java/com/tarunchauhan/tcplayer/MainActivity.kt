@@ -132,10 +132,10 @@ class MainActivity : Activity() {
 
     private var dark = false
     private var layoutMode = 0
-    private val cBg get() = if (dark) "#000000" else "#F2F2F5"
-    private val cCard get() = if (dark) "#17171A" else "#FCFCFF"
-    private val cLine get() = if (dark) "#2C2C30" else "#E4E4EA"
-    private val cText get() = if (dark) "#F8FAFC" else "#0F172A"
+    private val cBg get() = if (dark) "#080B0E" else "#F2F5F5"
+    private val cCard get() = if (dark) "#12191D" else "#FFFFFF"
+    private val cLine get() = if (dark) "#263238" else "#E0E8E8"
+    private val cText get() = if (dark) "#F4F7F6" else "#11191B"
 
     private fun columns() = if (layoutMode == 1) maxOf(2, resources.configuration.screenWidthDp / 180) else 1
 
@@ -326,7 +326,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        modeToggleBtn = makeText(12f, "#0381FE", bold = true).apply {
+        modeToggleBtn = makeText(12f, "#16B8A6", bold = true).apply {
             text = if (viewModeFolders) "View: Folders" else "▤  Folders"
             background = squircle(cCard, 24)
             setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -472,8 +472,8 @@ class MainActivity : Activity() {
     private fun updateCategoryStyles() {
         categoryButtons.forEach { (key, btn) ->
             val selected = key == activeCategory
-            btn.background = if (selected) squircle("#0381FE", 14) else squircle(cCard, 24)
-            btn.setTextColor(Color.parseColor(if (selected) "#FFFFFF" else cText))
+            btn.background = if (selected) squircle("#D6B879", 14) else squircle(cCard, 24)
+            btn.setTextColor(Color.parseColor(if (selected) "#11191B" else cText))
         }
     }
 

@@ -328,7 +328,7 @@ class SettingsActivity : Activity() {
                 }
                 section("HOME SCREEN DESIGN")
                 pills("Choose Home Screen", listOf("Original", "Cinematic"),
-                    prefs.getInt("home_design", 0).coerceIn(0, 1)) {
+                    prefs.getInt("home_design", 1).coerceIn(0, 1)) {
                     prefs.edit().putInt("home_design", it).apply()
                     changed = true
                     report(RESULT_OK)
