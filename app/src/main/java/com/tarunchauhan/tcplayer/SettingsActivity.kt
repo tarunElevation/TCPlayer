@@ -387,6 +387,22 @@ class SettingsActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9 && resultCode == RESULT_OK && data != null) {
+            try {
+                val account = com.google.android.gms.auth.api.signin.GoogleSignIn.getSignedInAccountFromIntent(data)
+                    .getResult(com.google.android.gms.common.api.ApiException::class.java)
+                prefs.edit()
+                    .putString("google_name", account.displayName ?: "")
+                    .putString("google_email", account.email ?: "")
+                    .putString("google_photo", account.photoUrl?.toString() ?: "")
+                    .apply()
+                changed = true; report(RESULT_OK)
+                Toast.makeText(this, "Google profile connected", Toast.LENGTH_SHORT).show()
+                openCategory("Profile")
+            } catch (_: Exception) {
+                Toast.makeText(this, "Google profile could not be loaded. Check OAuth setup and try again.", Toast.LENGTH_LONG).show()
+            }
+        }
         if (requestCode == 31 && resultCode == RESULT_OK && data?.data != null) {
             val uri = data.data!!
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
