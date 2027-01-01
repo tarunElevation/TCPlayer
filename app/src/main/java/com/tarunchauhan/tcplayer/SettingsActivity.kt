@@ -353,19 +353,22 @@ class SettingsActivity : Activity() {
                 toggle("Hide in Recents", "Hide app preview (Android 13+)", "hide_recents")
             }
             "Advanced" -> {
-                section("SMART CONTENT FILTER")
-                toggle("Blur Sensitive Visuals", "On-device; a scene may show briefly first", "auto_blur")
-                toggle("Mute Words from Subtitles", "Needs subtitles turned on", "mute_bad_words")
-                toggle("Mute Words from Audio", "Downloads about 90 MB on first use", "speech_mute")
+                section("AI PLAYBACK ASSISTANT")
+                toggle("Blur Sensitive Visuals", "On-device frame scan; hides detected explicit scenes", "auto_blur")
+                toggle("Mute Words from Subtitles", "Detects selected words in subtitle text", "mute_bad_words")
+                toggle("Mute Words from Audio", "On-device speech recognition; downloads language models on first use", "speech_mute")
+                toggle("AI Subtitle Translation", "Translate subtitle lines on-device after language models download", "ai_subtitle_translate")
+                pills("Translate Subtitles To", listOf("Hindi", "English"), prefs.getInt("ai_translate_target", 0).coerceIn(0, 1)) {
+                    prefs.edit().putInt("ai_translate_target", it).apply()
+                }
+                row("AI Privacy", "AI subtitle translation and speech scanning run on this phone; model downloads need internet.") {
+                    AlertDialog.Builder(this).setTitle("On-device AI")
+                        .setMessage("Subtitle translation and speech scanning process video text/audio on this device. Translation models may be downloaded once from Google ML Kit. Your video files are not uploaded by these features.")
+                        .setPositiveButton("OK", null).show()
+                }
                 section("APP & SHARING")
-                row("Discover PragyaCalls", "Download our companion app APK") {
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
-                            "https://github.com/tarunElevation/PragyaCalls/releases/download/latest/PragyaCalls.apk"
-                        )))
-                    } catch (_: Exception) {
-                        Toast.makeText(this, "Could not open the PragyaCalls APK download", Toast.LENGTH_LONG).show()
-                    }
+                row("Install PragyaCalls", "Download and install directly inside MX TC Player") {
+                    openPragyaCallsInstaller(this)
                 }
                 row("Share App", "Download link or APK") { report(2); finish() }
                 row("Codec Info", "Video decoders on this phone") { codecInfo() }
