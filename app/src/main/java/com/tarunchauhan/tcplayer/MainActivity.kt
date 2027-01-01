@@ -416,10 +416,42 @@ class MainActivity : Activity() {
             (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
 
         addHomeScreen(this, { openingPlayer = true }) { a -> when (a) { "SEARCH" -> { search.visibility = View.VISIBLE; catScroll.visibility = View.VISIBLE }; "SETTINGS" -> openSettingsDialog(); "SHARE" -> openShareDialog(); "PRIVATE" -> unlockPrivate(); else -> if (a.startsWith("SET:")) openSettingsDialog(a.drop(4)) else showCategory(a) } }
+        refreshGoogleProfileSilently()
         showSubscribeOnce()
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ showPragyaCallsConsent() }, 15000L)
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(permission), 1)
+        }
+    }
+
+    // Restore the Google profile already approved on this device without showing
+    // an account picker on every launch. First-time connection remains user-controlled
+    // from Settings > Profile.
+    private fun refreshGoogleProfileSilently() {
+        try {
+            val options = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
+                com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN
+            ).requestEmail().build()
+            GoogleSignIn.getClient(this, options).silentSignIn()
+                .addOnCompleteListener(this) { task ->
+                    if (isFinishing || isDestroyed || !task.isSuccessful) return@addOnCompleteListener
+                    val account = task.result ?: return@addOnCompleteListener
+                    val prefs = getSharedPreferences("mxtc_player", MODE_PRIVATE)
+                    val name = account.displayName.orEmpty()
+                    val email = account.email.orEmpty()
+                    val photo = account.photoUrl?.toString().orEmpty()
+                    val changedProfile = prefs.getString("google_name", "").orEmpty() != name ||
+                        prefs.getString("google_email", "").orEmpty() != email ||
+                        prefs.getString("google_photo", "").orEmpty() != photo
+                    if (changedProfile) {
+                        prefs.edit().putString("google_name", name)
+                            .putString("google_email", email)
+                            .putString("google_photo", photo).apply()
+                        recreate()
+                    }
+                }
+        } catch (_: Exception) {
+            // The player remains usable when Google sign-in is unavailable.
         }
     }
 
