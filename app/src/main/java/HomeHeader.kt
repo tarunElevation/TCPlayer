@@ -52,7 +52,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.parseColor("#344155"))
-            setStroke(dp(2), Color.parseColor("#A78BFA"))
+            setStroke(2, Color.parseColor("#A78BFA"))
         }
         clipToOutline = true
         contentDescription = "Account profile photo"
