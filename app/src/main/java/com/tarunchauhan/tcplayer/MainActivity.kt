@@ -1,5 +1,7 @@
 package com.tarunchauhan.tcplayer
 
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
@@ -550,6 +552,20 @@ class MainActivity : Activity() {
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
         if (request == 7 && result == RESULT_OK) showCategory("PRIVATE")
+        if (request == 9 && result == RESULT_OK && data != null) {
+            try {
+                val account = GoogleSignIn.getSignedInAccountFromIntent(data)
+                    .getResult(com.google.android.gms.common.api.ApiException::class.java)
+                getSharedPreferences("mxtc_player", MODE_PRIVATE).edit()
+                    .putString("google_name", account.displayName ?: "")
+                    .putString("google_email", account.email ?: "")
+                    .putString("google_photo", account.photoUrl?.toString() ?: "")
+                    .apply()
+                recreate()
+            } catch (_: Exception) {
+                android.widget.Toast.makeText(this, "Google profile could not be loaded. Please try again.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         if (request == 8) when {
             result == 1 -> checkUpdate(this, showUpToDateToast = true, showErrors = true)
             result == 2 -> openShareDialog()
