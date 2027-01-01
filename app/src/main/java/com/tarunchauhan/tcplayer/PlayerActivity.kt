@@ -37,6 +37,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
 import com.google.mlkit.common.model.DownloadConditions
@@ -870,8 +871,14 @@ class PlayerActivity : Activity() {
                 aiTranslateBusy = false
                 return@addOnSuccessListener
             }
+            val supportedSource = TranslateLanguage.fromLanguageTag(source) ?: "en"
+            if (supportedSource == target) {
+                showAiSubtitle(text)
+                aiTranslateBusy = false
+                return@addOnSuccessListener
+            }
             val options = TranslatorOptions.Builder()
-                .setSourceLanguage(source)
+                .setSourceLanguage(supportedSource)
                 .setTargetLanguage(target)
                 .build()
             val translator = Translation.getClient(options)
@@ -1639,6 +1646,9 @@ class PlayerActivity : Activity() {
         ui.removeCallbacks(hideHudRunnable)
         activeDialog?.dismiss()
         releasePlayer()
+        aiTranslator?.close()
+        aiLanguageIdentifier?.close()
+        blurWorker.shutdownNow()
         super.onDestroy()
     }
 }
