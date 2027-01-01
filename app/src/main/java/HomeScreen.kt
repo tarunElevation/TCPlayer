@@ -161,7 +161,13 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     }
 
     val body = column().apply { setPadding(dp(16), dp(12), dp(16), dp(16)) }
-    body.addView(HomeHeader(activity, { showSearch(activity, action, onOpen) }, { action("SHARE") }, { action("SETTINGS") }, { action("PRIVATE") }), LinearLayout.LayoutParams(-1, -2))
+    val homeDesign = activity.getSharedPreferences("mxtc_player", Context.MODE_PRIVATE).getInt("home_design", 0)
+    val header: View = if (homeDesign == 1) {
+        ProfileHomeHeader(activity, { showSearch(activity, action, onOpen) }, { action("SHARE") }, { action("SETTINGS") }, { action("PRIVATE") })
+    } else {
+        HomeHeader(activity, { showSearch(activity, action, onOpen) }, { action("SHARE") }, { action("SETTINGS") }, { action("PRIVATE") })
+    }
+    body.addView(header, LinearLayout.LayoutParams(-1, -2))
     body.addView(label("▶  Quick Resume: Continue Watching   ›", 15f).apply {
         setPadding(dp(14), dp(18), dp(14), dp(18))
         background = box("#1A222D")
