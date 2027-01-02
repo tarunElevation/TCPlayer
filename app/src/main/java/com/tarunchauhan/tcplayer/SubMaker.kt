@@ -23,6 +23,7 @@ class SubMaker(
     private val speech: String,
     private val translateTo: String?,
     private val status: (String) -> Unit,
+    private val karaoke: Boolean = false,
     private val done: (File) -> Unit
 ) {
     @Volatile private var stopped = false
@@ -34,7 +35,7 @@ class SubMaker(
     fun start() = Thread {
         try {
             val folder = File(context.filesDir, "autosubs").apply { mkdirs() }
-            val target = File(folder, "${uri.toString().hashCode()}_${speech}_${translateTo ?: "same"}.srt")
+            val target = File(folder, "${uri.toString().hashCode()}_${speech}_${translateTo ?: "same"}_${if (karaoke) "karaoke.ass" else "captions.srt"}")
             if (!target.exists()) {
                 val words = recognize()
                 if (stopped) return@Thread
@@ -45,9 +46,11 @@ class SubMaker(
                 val lines = group(words)
                 if (translateTo != null) translate(lines, translateTo)
                 if (stopped) return@Thread
-                target.writeText(lines.mapIndexed { i, l ->
-                    "${i + 1}\n${stamp(l.from)} --> ${stamp(l.to)}\n${l.text}\n"
-                }.joinToString("\n"))
+                if (karaoke) target.writeText(karaokeAss(words)) else {
+                    target.writeText(lines.mapIndexed { i, l ->
+                        "${i + 1}\n${stamp(l.from)} --> ${stamp(l.to)}\n${l.text}\n"
+                    }.joinToString("\n"))
+                }
             }
             if (!stopped) done(target)
         } catch (_: Throwable) {
@@ -204,6 +207,40 @@ class SubMaker(
             translator.close()
         }
     }
+
+
+    private fun karaokeAss(words: List<Word>): String {
+        val out = StringBuilder("""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,54,&H00FFFFFF,&H0000D7FF,&H00101010,&H80000000,-1,0,1,3,1,2,80,80,60,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+""")
+        var part = ArrayList<Word>()
+        fun flush() {
+            if (part.isEmpty()) return
+            val text = part.joinToString(" ") { w ->
+                val cs = ((w.to - w.from).coerceAtLeast(100L) / 10L).coerceIn(1L, 6000L)
+                "{\\k$cs}${w.text.replace("{", "(").replace("}", ")")}"
+            }
+            out.append("Dialogue: 0,${assStamp(part.first().from)},${assStamp(part.last().to)},Default,,0,0,0,,")
+                .append(text).append('\n')
+            part = ArrayList()
+        }
+        for (word in words) {
+            if (part.isNotEmpty() && (word.from - part.last().to > 700 || part.size >= 8 || word.to - part.first().from > 4000)) flush()
+            part.add(word)
+        }
+        flush()
+        return out.toString()
+    }
+
+    private fun assStamp(ms: Long) = String.format(Locale.US, "%d:%02d:%02d.%02d",
+        ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000 / 10)
 
     private fun stamp(ms: Long) = String.format(Locale.US, "%02d:%02d:%02d,%03d",
         ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
