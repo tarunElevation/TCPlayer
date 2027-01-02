@@ -1237,6 +1237,7 @@ class PlayerActivity : Activity() {
         items.add("AUTO SUBTITLE  •  हिंदी" to { startAutoSubtitle("hi", null) })
         items.add("AUTO SUBTITLE  •  English → हिंदी" to { startAutoSubtitle("en", "hi") })
         items.add("ONE-TAP HINDI  •  SUBTITLE + DUB" to { startOneTapHindi() })
+        items.add("KARAOKE CAPTIONS  •  WORD SYNC" to { startAutoSubtitle("en", null, karaoke = true) })
         items.add("LOAD EXTERNAL SUBTITLE  •  SRT / VTT / ASS" to { pickExternalSubtitle() })
         showAmoledOptions("AUDIO & SUBTITLES", items)
     }
@@ -1250,12 +1251,12 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun startAutoSubtitle(speech: String, translateTo: String?, onReady: ((ExoPlayer) -> Unit)? = null) {
+    private fun startAutoSubtitle(speech: String, translateTo: String?, karaoke: Boolean = false, onReady: ((ExoPlayer) -> Unit)? = null) {
         val source = videoUri ?: return
         subMaker?.cancel()
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         subMaker = SubMaker(applicationContext, source, speech, translateTo,
-            { msg -> runOnUiThread { showHud(msg) } }) { file ->
+            { msg -> runOnUiThread { showHud(msg) } }, karaoke = karaoke) { file ->
             runOnUiThread {
                 val exo = player
                 if (exo != null && videoUri == source) {
@@ -1268,7 +1269,7 @@ class PlayerActivity : Activity() {
                         .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                         .setPreferredTextLanguage(translateTo ?: speech).build()
                     exo.prepare()
-                    showHud("AUTO SUBTITLE READY")
+                    showHud(if (karaoke) "KARAOKE CAPTIONS READY" else "AUTO SUBTITLE READY")
                     onReady?.invoke(exo)
                 }
             }
