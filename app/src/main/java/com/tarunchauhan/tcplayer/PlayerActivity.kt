@@ -221,6 +221,7 @@ class PlayerActivity : Activity() {
         chips.add(makeChip("⛶ Fit/Zoom", "#80DEEA") { cycleResize() })
         chips.add(makeChip("🔄 Rotate", "#AED581") { toggleOrientation() })
         chips.add(makeChip("📷 Snap", "#FF5252") { takeSnapshot() })
+        chips.add(makeChip("✂ Edit", "#E8C47A") { openVideoEditor() })
         chips.add(makeChip("⏱ Sleep", "#82B1FF") { openSleepDialog() })
         chips.add(makeChip("⏩ +${seekStepMs / 1000}s", "#FFAB40") { seekRelative(seekStepMs) })
         layoutDock()
@@ -1333,6 +1334,12 @@ class PlayerActivity : Activity() {
         if (kotlin.math.abs(target - p.currentPosition) < 250L) return
         p.seekTo(target)
         showHud("${if (deltaMs >= 0) "+" else "-"}${abs(deltaMs) / 1000}s (${formatMs(target)})")
+    }
+
+
+    private fun openVideoEditor() {
+        val source = videoUri ?: return
+        startActivity(Intent(this, VideoEditorActivity::class.java).putExtra("source_uri", source.toString()))
     }
 
     private fun takeSnapshot() {
