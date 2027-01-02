@@ -1236,11 +1236,21 @@ class PlayerActivity : Activity() {
         items.add("AUTO SUBTITLE  •  English" to { startAutoSubtitle("en", null) })
         items.add("AUTO SUBTITLE  •  हिंदी" to { startAutoSubtitle("hi", null) })
         items.add("AUTO SUBTITLE  •  English → हिंदी" to { startAutoSubtitle("en", "hi") })
+        items.add("ONE-TAP HINDI  •  SUBTITLE + DUB" to { startOneTapHindi() })
         items.add("LOAD EXTERNAL SUBTITLE  •  SRT / VTT / ASS" to { pickExternalSubtitle() })
         showAmoledOptions("AUDIO & SUBTITLES", items)
     }
 
-    private fun startAutoSubtitle(speech: String, translateTo: String?) {
+    private fun startOneTapHindi() {
+        showHud("ONE-TAP HINDI: PREPARING SUBTITLES")
+        startAutoSubtitle("en", "hi") { exo ->
+            dubber?.stop()
+            dubber = Dubber(applicationContext, exo, "hi") { msg -> showHud(msg) }
+            showHud("MXTC AI HINDI DUB READY")
+        }
+    }
+
+    private fun startAutoSubtitle(speech: String, translateTo: String?, onReady: ((ExoPlayer) -> Unit)? = null) {
         val source = videoUri ?: return
         subMaker?.cancel()
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1256,9 +1266,10 @@ class PlayerActivity : Activity() {
                     exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                        .setPreferredTextLanguage("en").build()
+                        .setPreferredTextLanguage(translateTo ?: speech).build()
                     exo.prepare()
                     showHud("AUTO SUBTITLE READY")
+                    onReady?.invoke(exo)
                 }
             }
         }.also { it.start() }
