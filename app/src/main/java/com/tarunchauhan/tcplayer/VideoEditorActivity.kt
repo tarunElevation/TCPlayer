@@ -126,6 +126,7 @@ class VideoEditorActivity : Activity() {
         root.addView(actionButton("✨  Smart Auto Highlights") { analyzeHighlights() }, buttonParams())
         root.addView(actionButton("✂  Auto Split for Shorts / Reels") { chooseSplit() }, buttonParams())
         root.addView(actionButton("🤫  Remove Silence") { removeSilence() }, buttonParams())
+        root.addView(actionButton("🖼  Make Thumbnail") { makeThumbnail() }, buttonParams())
         root.addView(actionButton("🎯  Auto Reframe 9:16 (Face)") { autoReframe() }, buttonParams())
         root.addView(actionButton("🎨  Color: Auto / Cinematic") { chooseColor() }, buttonParams())
         root.addView(actionButton("🗣  Remove Filler Words") { removeFillers() }, buttonParams())
@@ -668,6 +669,62 @@ class VideoEditorActivity : Activity() {
                 updateRange("$note Tap Export Cut Video.")
             }
         }.start()
+    }
+
+    private fun makeThumbnail() {
+        if (busy) return
+        busy = true
+        rangeText.text = "Picking the best frame…"
+        Thread {
+            var best: android.graphics.Bitmap? = null
+            var bestScore = -1.0
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(this, source)
+                for (i in 1..24) {
+                    val frame = retriever.getFrameAtTime(durationMs * i / 25 * 1000,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
+                    val small = android.graphics.Bitmap.createScaledBitmap(frame, 64, 64, true)
+                    val pixels = IntArray(4096)
+                    small.getPixels(pixels, 0, 64, 0, 0, 64, 64)
+                    val light = IntArray(4096) {
+                        (Color.red(pixels[it]) * 30 + Color.green(pixels[it]) * 59 + Color.blue(pixels[it]) * 11) / 100
+                    }
+                    var edges = 0.0
+                    for (p in 65 until 4096) edges += kotlin.math.abs(light[p] - light[p - 1]) + kotlin.math.abs(light[p] - light[p - 64])
+                    val mean = light.average()
+                    val score = edges * (1.0 - kotlin.math.abs(mean - 125.0) / 160.0)
+                    if (score > bestScore) {
+                        bestScore = score
+                        best = frame
+                    }
+                }
+            } catch (_: Exception) {
+            } finally { try { retriever.release() } catch (_: Exception) {} }
+            val place = best?.let { try { saveImage(it) } catch (_: Exception) { null } }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                busy = false
+                rangeText.text = if (place == null) "Thumbnail could not be saved." else "Thumbnail saved: $place"
+            }
+        }.start()
+    }
+
+    private fun saveImage(image: android.graphics.Bitmap): String {
+        val name = "MXTC_Thumb_${System.currentTimeMillis()}.jpg"
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            val file = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), name)
+            file.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+            return "MXTC app folder"
+        }
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MXTC Studio")
+        }
+        val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        contentResolver.openOutputStream(uri)!!.use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+        return "Gallery: Pictures/MXTC Studio"
     }
 
     private fun chooseSplit() {
