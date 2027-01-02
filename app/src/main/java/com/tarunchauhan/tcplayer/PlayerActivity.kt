@@ -639,6 +639,11 @@ class PlayerActivity : Activity() {
                 itBookmarkUpdate(saved)
             })
         ))
+        section("Auto Shorts & Reels", listOf(
+            Triple("📱", "Instagram Reels Auto Cut", { openVideoEditor("instagram_reels") }),
+            Triple("▶", "YouTube Shorts Auto Cut", { openVideoEditor("youtube_shorts") }),
+            Triple("✦", "Smart Highlights Capture", { openVideoEditor("smart_highlights") })
+        ))
         section("Utility", listOf(
             Triple("◷", "Sleep Timer", { openSleepDialog() }),
             Triple("−10", "Seek -10s", { seekRelative(-10000L) }),
@@ -1385,9 +1390,11 @@ class PlayerActivity : Activity() {
     }
 
 
-    private fun openVideoEditor() {
+    private fun openVideoEditor(mode: String? = null) {
         val source = videoUri ?: return
-        startActivity(Intent(this, VideoEditorActivity::class.java).putExtra("source_uri", source.toString()))
+        val intent = Intent(this, VideoEditorActivity::class.java).putExtra("source_uri", source.toString())
+        if (mode != null) intent.putExtra("studio_action", mode)
+        startActivity(intent)
     }
 
     private fun takeSnapshot() {
