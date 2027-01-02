@@ -126,6 +126,7 @@ class VideoEditorActivity : Activity() {
         root.addView(actionButton("✨  Smart Auto Highlights") { analyzeHighlights() }, buttonParams())
         root.addView(actionButton("✂  Auto Split for Shorts / Reels") { chooseSplit() }, buttonParams())
         root.addView(actionButton("🤫  Remove Silence") { removeSilence() }, buttonParams())
+        root.addView(actionButton("🗣  Remove Filler Words") { removeFillers() }, buttonParams())
         root.addView(TextView(this).apply {
             text = "SMART EDITING  •  FREE ON-DEVICE TOOLS"
             textSize = 12f; typeface = Typeface.DEFAULT_BOLD
@@ -378,6 +379,47 @@ class VideoEditorActivity : Activity() {
             result.add(EditedMediaItemSequence(listOf(musicItem)))
         }
         return result
+    }
+
+    private fun removeFillers() {
+        if (busy) return
+        AlertDialog.Builder(this).setTitle("Spoken language")
+            .setItems(arrayOf("English (um, uh, hmm)", "हिंदी (मतलब, उम, हम्म)")) { _, which ->
+                findFillers(if (which == 0) "en" else "hi")
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun findFillers(language: String) {
+        busy = true
+        rangeText.text = "Listening for filler words…"
+        val fillers = if (language == "en") setOf("um", "umm", "uh", "uhh", "hmm", "erm", "huh")
+            else setOf("मतलब", "उम", "उम्म", "हम्म", "अं")
+        Thread {
+            val maker = SubMaker(applicationContext, source, language, null,
+                { msg -> runOnUiThread { rangeText.text = msg } }) {}
+            val words = try { maker.recognize() } catch (_: Throwable) { null }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                busy = false
+                if (words == null) {
+                    updateRange("Filler scan failed. Check internet for the first model download.")
+                    return@runOnUiThread
+                }
+                val found = words.filter { it.text in fillers }
+                if (found.isEmpty()) {
+                    updateRange("No filler words detected.")
+                    return@runOnUiThread
+                }
+                cuts.clear()
+                var from = 0L
+                for (word in found) {
+                    if (word.from - from > 100L) cuts.add(from to word.from)
+                    from = maxOf(from, word.to)
+                }
+                if (durationMs - from > 100L) cuts.add(from to durationMs)
+                updateRange("${found.size} filler words marked for removal. Tap Export Cut Video.")
+            }
+        }.start()
     }
 
     private fun removeSilence() {

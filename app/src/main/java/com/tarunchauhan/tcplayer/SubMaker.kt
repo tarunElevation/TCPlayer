@@ -26,7 +26,7 @@ class SubMaker(
     private val done: (File) -> Unit
 ) {
     @Volatile private var stopped = false
-    private class Word(val text: String, val from: Long, val to: Long)
+    class Word(val text: String, val from: Long, val to: Long)
     private class Line(val from: Long, val to: Long, var text: String)
 
     fun cancel() { stopped = true }
@@ -77,7 +77,7 @@ class SubMaker(
         return ready
     }
 
-    private fun recognize(): List<Word> {
+    fun recognize(): List<Word> {
         val words = ArrayList<Word>()
         val model = Model(modelDir().absolutePath)
         val recognizer = Recognizer(model, 16000f).apply { setWords(true) }
