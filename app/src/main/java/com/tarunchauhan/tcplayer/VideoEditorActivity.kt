@@ -125,6 +125,7 @@ class VideoEditorActivity : Activity() {
         root.addView(actionButton("↔  Original Landscape") { chooseAspect(null, "Original") }, buttonParams())
         root.addView(actionButton("✨  Smart Auto Highlights") { analyzeHighlights() }, buttonParams())
         root.addView(actionButton("✂  Auto Split for Shorts / Reels") { chooseSplit() }, buttonParams())
+        root.addView(actionButton("🤫  Remove Silence") { removeSilence() }, buttonParams())
         root.addView(TextView(this).apply {
             text = "SMART EDITING  •  FREE ON-DEVICE TOOLS"
             textSize = 12f; typeface = Typeface.DEFAULT_BOLD
@@ -377,6 +378,127 @@ class VideoEditorActivity : Activity() {
             result.add(EditedMediaItemSequence(listOf(musicItem)))
         }
         return result
+    }
+
+    private fun removeSilence() {
+        if (busy) return
+        busy = true
+        rangeText.text = "Finding silence…"
+        Thread {
+            val levels = try { audioLevels() } catch (_: Throwable) { emptyList<Float>() }
+            val keep = speechParts(levels)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                busy = false
+                if (keep.isEmpty()) {
+                    updateRange("No clear speech or sound found.")
+                } else {
+                    cuts.clear()
+                    cuts.addAll(keep)
+                    val removed = (durationMs - keep.sumOf { it.second - it.first }).coerceAtLeast(0L)
+                    updateRange("${keep.size} parts kept, ${time(removed)} silence removed. Tap Export Cut Video.")
+                }
+            }
+        }.start()
+    }
+
+    private fun speechParts(levels: List<Float>): List<Pair<Long, Long>> {
+        if (levels.isEmpty()) return emptyList()
+        val sorted = levels.sorted()
+        val quiet = sorted[sorted.size / 10]
+        val loud = sorted[sorted.size * 9 / 10]
+        if (loud < 300f) return emptyList()
+        val limit = maxOf(150f, quiet + (loud - quiet) * 0.1f)
+        val found = mutableListOf<Pair<Long, Long>>()
+        levels.forEachIndexed { i, level ->
+            if (level > limit) {
+                val from = i * 100L
+                if (found.isNotEmpty() && from - found.last().second <= 700L) {
+                    found[found.lastIndex] = found.last().first to from + 100L
+                } else found.add(from to from + 100L)
+            }
+        }
+        val padded = mutableListOf<Pair<Long, Long>>()
+        for ((from, to) in found) {
+            if (to - from < 300L) continue
+            val start = (from - 200L).coerceAtLeast(0L)
+            val end = (to + 200L).coerceAtMost(durationMs)
+            if (end <= start) continue
+            if (padded.isNotEmpty() && start <= padded.last().second) {
+                padded[padded.lastIndex] = padded.last().first to end
+            } else padded.add(start to end)
+        }
+        return padded
+    }
+
+    private fun audioLevels(): List<Float> {
+        val levels = ArrayList<Float>()
+        val extractor = android.media.MediaExtractor()
+        var codec: android.media.MediaCodec? = null
+        try {
+            extractor.setDataSource(this, source, null)
+            val track = (0 until extractor.trackCount).first {
+                extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)!!.startsWith("audio/")
+            }
+            val format = extractor.getTrackFormat(track)
+            extractor.selectTrack(track)
+            val decoder = android.media.MediaCodec.createDecoderByType(format.getString(android.media.MediaFormat.KEY_MIME)!!)
+            codec = decoder
+            decoder.configure(format, null, null, 0)
+            decoder.start()
+            var rate = format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+            var channels = format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+            var sum = 0.0
+            var count = 0
+            var inputDone = false
+            val info = android.media.MediaCodec.BufferInfo()
+            while (!isDestroyed) {
+                if (!inputDone) {
+                    val i = decoder.dequeueInputBuffer(10000)
+                    if (i >= 0) {
+                        val size = extractor.readSampleData(decoder.getInputBuffer(i)!!, 0)
+                        if (size < 0) {
+                            decoder.queueInputBuffer(i, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            decoder.queueInputBuffer(i, 0, size, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val o = decoder.dequeueOutputBuffer(info, 10000)
+                if (o == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    rate = decoder.outputFormat.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+                    channels = decoder.outputFormat.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+                } else if (o >= 0) {
+                    if (info.size > 0) {
+                        val buffer = decoder.getOutputBuffer(o)!!
+                        buffer.position(info.offset)
+                        buffer.limit(info.offset + info.size)
+                        val pcm = buffer.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
+                        var at = 0
+                        while (at + channels <= pcm.remaining()) {
+                            var peak = 0
+                            for (c in 0 until channels) peak = maxOf(peak, kotlin.math.abs(pcm.get(at + c).toInt()))
+                            sum += peak.toDouble() * peak
+                            count++
+                            if (count >= rate / 10) {
+                                levels.add(kotlin.math.sqrt(sum / count).toFloat())
+                                sum = 0.0
+                                count = 0
+                            }
+                            at += channels
+                        }
+                    }
+                    decoder.releaseOutputBuffer(o, false)
+                    if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                }
+            }
+        } finally {
+            codec?.release()
+            extractor.release()
+        }
+        return levels
     }
 
     private fun chooseSplit() {
