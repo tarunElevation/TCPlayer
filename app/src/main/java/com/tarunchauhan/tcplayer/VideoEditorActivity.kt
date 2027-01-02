@@ -122,10 +122,11 @@ class VideoEditorActivity : Activity() {
         root.addView(actionButton("⇄  Merge Selected Videos") { mergeSelected() }, buttonParams())
         root.addView(actionButton("📱  Instagram Reel  •  9:16") { chooseAspect(9f / 16f, "Reel / Shorts 9:16") }, buttonParams())
         root.addView(actionButton("▶  YouTube Shorts  •  9:16") { chooseAspect(9f / 16f, "YouTube Shorts 9:16") }, buttonParams())
-        root.addView(actionButton("↔  Original Landscape") { chooseAspect(null, "Original") }, buttonParams())
+        root.addView(actionButton("↔  Original Landscape") { reframeEffect = null; chooseAspect(null, "Original") }, buttonParams())
         root.addView(actionButton("✨  Smart Auto Highlights") { analyzeHighlights() }, buttonParams())
         root.addView(actionButton("✂  Auto Split for Shorts / Reels") { chooseSplit() }, buttonParams())
         root.addView(actionButton("🤫  Remove Silence") { removeSilence() }, buttonParams())
+        root.addView(actionButton("🎯  Auto Reframe 9:16 (Face)") { autoReframe() }, buttonParams())
         root.addView(actionButton("🎨  Color: Auto / Cinematic") { chooseColor() }, buttonParams())
         root.addView(actionButton("🗣  Remove Filler Words") { removeFillers() }, buttonParams())
         root.addView(TextView(this).apply {
@@ -215,6 +216,7 @@ class VideoEditorActivity : Activity() {
             videoEffects.add(Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
         }
         videoEffects.addAll(colorEffects)
+        reframeEffect?.let { videoEffects.add(0, it) }
         val speedProvider = object : SpeedProvider {
             override fun getSpeed(timeUs: Long): Float = editSpeed
             override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
@@ -613,6 +615,57 @@ class VideoEditorActivity : Activity() {
                 val exposure = (115f / gray).coerceIn(0.85f, 1.4f)
                 fun balance(v: Float) = (1f + (gray / v - 1f) * 0.6f).coerceIn(0.85f, 1.18f) * exposure
                 applyColor("Auto fix", listOf(rgb(balance(r), balance(g), balance(b))))
+            }
+        }.start()
+    }
+
+    private var reframeEffect: Effect? = null
+
+    private fun autoReframe() {
+        if (busy) return
+        busy = true
+        rangeText.text = "Looking for faces…"
+        Thread {
+            val centers = ArrayList<Float>()
+            var aspect = 0f
+            val retriever = android.media.MediaMetadataRetriever()
+            val detector = com.google.mlkit.vision.face.FaceDetection.getClient()
+            try {
+                retriever.setDataSource(this, source)
+                for (i in 1..20) {
+                    val frame = retriever.getFrameAtTime(durationMs * i / 21 * 1000,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
+                    aspect = frame.width.toFloat() / frame.height
+                    val width = 640
+                    val height = (width / aspect).toInt().coerceAtLeast(32)
+                    val small = android.graphics.Bitmap.createScaledBitmap(frame, width, height, true)
+                        .copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                    val faces = com.google.android.gms.tasks.Tasks.await(
+                        detector.process(com.google.mlkit.vision.common.InputImage.fromBitmap(small, 0)))
+                    faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
+                        ?.let { centers.add(it.boundingBox.exactCenterX() / width) }
+                }
+            } catch (_: Exception) {
+            } finally {
+                detector.close()
+                try { retriever.release() } catch (_: Exception) {}
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                busy = false
+                val part = if (aspect > 0f) (9f / 16f) / aspect else 1f
+                if (part >= 1f) {
+                    updateRange("Video is already vertical or could not be read.")
+                    return@runOnUiThread
+                }
+                centers.sort()
+                val center = if (centers.isEmpty()) 0.5f else centers[centers.size / 2]
+                val left = (center - part / 2).coerceIn(0f, 1f - part)
+                reframeEffect = androidx.media3.effect.Crop(left * 2 - 1, (left + part) * 2 - 1, -1f, 1f)
+                outputAspect = null
+                if (cuts.isEmpty()) cuts.add(0L to durationMs)
+                val note = if (centers.isEmpty()) "No face found, using center." else "Face found."
+                updateRange("$note Tap Export Cut Video.")
             }
         }.start()
     }
