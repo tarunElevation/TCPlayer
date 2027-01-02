@@ -143,8 +143,8 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
                 oldStatus[1] = w.navigationBarColor
                 oldStatus[2] = w.decorView.systemUiVisibility
             }
-            w.statusBarColor = Color.parseColor("#171D26")
-            w.navigationBarColor = Color.parseColor("#171D26")
+            w.statusBarColor = Color.parseColor("#0A1122")
+            w.navigationBarColor = Color.parseColor("#0A1122")
             w.decorView.systemUiVisibility = 0
         } else {
             w.statusBarColor = oldStatus[0]
@@ -173,7 +173,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
     body.addView(header, LinearLayout.LayoutParams(-1, -2))
     body.addView(label("▶  Quick Resume: Continue Watching   ›", 15f).apply {
         setPadding(dp(14), dp(18), dp(14), dp(18))
-        background = box("#1A222D")
+        background = box("#111A2E")
         setOnClickListener { go("CONTINUE") }
     }, wide())
     body.addView(label("BROWSE YOUR MEDIA", 13f, "#94A3B8"), wide(18))
@@ -216,7 +216,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         setPadding(dp(16), dp(24), dp(16), dp(4))
     }.let { head ->
         column().apply {
-            background = box("#1A222D")
+            background = box("#111A2E")
             addView(HomeIcon(activity, "REC"), LinearLayout.LayoutParams(dp(56), dp(56)).apply { setMargins(dp(16), dp(14), 0, 0) }); addView(head)
             val count = label("", 12f, "#94A3B8").apply { setPadding(dp(16), 0, dp(16), dp(20)) }
             addView(count)
@@ -225,7 +225,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         }
     }, wide())
 
-    val nav = LinearLayout(activity).apply { setBackgroundColor(Color.parseColor("#121922")) }
+    val nav = LinearLayout(activity).apply { setBackgroundColor(Color.parseColor("#070D1B")) }
     fun navItem(s: String, click: () -> Unit) = nav.addView(label(s, 16f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
         setPadding(0, dp(20), 0, dp(20))
@@ -241,7 +241,7 @@ fun addHomeScreen(activity: Activity, onOpen: () -> Unit, action: (String) -> Un
         addView(nav)
     }
     frame.isClickable = true
-    frame.setBackgroundColor(Color.parseColor("#171D26"))
+    frame.setBackgroundColor(Color.parseColor("#0A1122"))
     frame.addView(page)
     homeButton.setOnClickListener { showHome(true) }
 

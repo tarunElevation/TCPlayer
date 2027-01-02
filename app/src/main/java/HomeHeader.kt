@@ -95,8 +95,9 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         searchButton.measure(exact(56 * s), exact(56 * s))
         settingsButton.measure(exact(56 * s), exact(56 * s))
         shareButton.measure(exact(48 * s), exact(48 * s))
-        profileAvatar.measure(exact(36 * s), exact(36 * s))
-        profileName.measure(exact(138 * s), exact(36 * s))
+        profileAvatar.measure(exact(54 * s), exact(54 * s))
+        profileName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 15 * s)
+        profileName.measure(exact(140 * s), exact(34 * s))
         setMeasuredDimension(w, (146 * s).toInt())
     }
 
@@ -106,10 +107,27 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         settingsButton.layout((302 * s).toInt(), 0, width, (56 * s).toInt())
         shareButton.layout((286 * s).toInt(), (76 * s).toInt(), (334 * s).toInt(), (124 * s).toInt())
         logoGesture.layout(0, (62 * s).toInt(), (232 * s).toInt(), (138 * s).toInt())
-        profileAvatar.layout((40 * s).toInt(), (7 * s).toInt(), (76 * s).toInt(), (43 * s).toInt())
-        profileName.layout((84 * s).toInt(), (7 * s).toInt(), (222 * s).toInt(), (43 * s).toInt())
+        profileAvatar.layout((13 * s).toInt(), (14 * s).toInt(), (67 * s).toInt(), (68 * s).toInt())
+        profileName.layout((79 * s).toInt(), (24 * s).toInt(), (219 * s).toInt(), (58 * s).toInt())
     }
 
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) bindAccountProfile()
+    }
+
+    private fun loadPhoto(uri: Uri): android.graphics.Bitmap? {
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+            return android.graphics.ImageDecoder.decodeBitmap(source) { d, info, _ ->
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                d.setTargetSampleSize(maxOf(1, minOf(info.size.width, info.size.height) / 512))
+            }
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    }
 
     private fun bindAccountProfile() {
         val customName = profilePrefs.getString("profile_name", "").orEmpty().trim()
@@ -127,15 +145,14 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         thread {
             try {
                 val bitmap = when {
-                    customPhoto.isNotBlank() -> context.contentResolver.openInputStream(Uri.parse(customPhoto))
-                        ?.use { BitmapFactory.decodeStream(it) }
+                    customPhoto.isNotBlank() -> loadPhoto(Uri.parse(customPhoto))
                     googlePhoto.isNotBlank() -> URL(googlePhoto).openConnection().apply {
                         connectTimeout = 5000
                         readTimeout = 5000
                     }.getInputStream().use { BitmapFactory.decodeStream(it) }
                     else -> null
                 }
-                if (bitmap != null) post { profileAvatar.setImageBitmap(bitmap) }
+                post { if (bitmap != null) profileAvatar.setImageBitmap(bitmap) else profileAvatar.setImageDrawable(null) }
             } catch (_: Exception) { }
         }
     }
@@ -157,9 +174,10 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
     private fun ring(c: Canvas, x: Float, y: Float, r: Float) = c.drawCircle(x, y, r, p)
 
     override fun onDraw(c: Canvas) {
+        c.save()
         c.scale(width / 358f, width / 358f)
         c.translate(0f, 1f)
-        paint(c, box, "#1F2733", "#8B5CF6")
+        paint(c, box, "#141B33", "#8B5CF6")
 
         c.save()
         c.clipPath(box)
@@ -173,7 +191,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         }
         c.restore()
 
-        paint(c, searchBox, "#1F2733", "#8B5CF6")
+        paint(c, searchBox, "#141B33", "#8B5CF6")
         p.style = Paint.Style.STROKE
         p.strokeWidth = 2.6f
         p.color = Color.WHITE
@@ -215,13 +233,14 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         c.drawText("M", 24f, y, p)
         c.drawText("XT", xt, y, p)
         c.drawText("C P.", xt + p.measureText("XT") + 5f, y, p)
+        c.restore()
     }
 }
 
 private fun drawGear(c: Canvas, p: Paint) {
     val box = svg("M320 0H340Q358 0 358 18V38Q358 56 340 56H320Q302 56 302 38V18Q302 0 320 0Z")
     p.style = Paint.Style.FILL
-    p.color = Color.parseColor("#1F2733")
+    p.color = Color.parseColor("#141B33")
     c.drawPath(box, p)
     p.style = Paint.Style.STROKE
     p.strokeWidth = 1.5f
