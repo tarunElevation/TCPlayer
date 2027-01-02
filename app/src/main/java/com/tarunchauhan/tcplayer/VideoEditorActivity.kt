@@ -126,6 +126,11 @@ class VideoEditorActivity : Activity() {
         root.addView(actionButton("✨  Smart Auto Highlights") { analyzeHighlights() }, buttonParams())
         root.addView(actionButton("✂  Auto Split for Shorts / Reels") { chooseSplit() }, buttonParams())
         root.addView(actionButton("🤫  Remove Silence") { removeSilence() }, buttonParams())
+        root.addView(actionButton("🎙  Reduce Noise: On / Off") {
+            cleanVoice = !cleanVoice
+            if (cuts.isEmpty()) cuts.add(0L to durationMs)
+            updateRange("Noise reduction ${if (cleanVoice) "ON" else "OFF"}. Tap Export Cut Video.")
+        }, buttonParams())
         root.addView(actionButton("🖼  Make Thumbnail") { makeThumbnail() }, buttonParams())
         root.addView(actionButton("🎯  Auto Reframe 9:16 (Face)") { autoReframe() }, buttonParams())
         root.addView(actionButton("🎨  Color: Auto / Cinematic") { chooseColor() }, buttonParams())
@@ -225,7 +230,10 @@ class VideoEditorActivity : Activity() {
         val linked = Effects.createExperimentalSpeedChangingEffect(speedProvider)
         val allVideoEffects = videoEffects.toMutableList()
         allVideoEffects.add(linked.second)
-        return Effects(listOf(linked.first), allVideoEffects)
+        val audio = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+        if (cleanVoice) audio.add(VoiceCleaner())
+        audio.add(linked.first)
+        return Effects(audio, allVideoEffects)
     }
 
     private fun chooseSpeed() {
@@ -726,6 +734,8 @@ class VideoEditorActivity : Activity() {
         contentResolver.openOutputStream(uri)!!.use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
         return "Gallery: Pictures/MXTC Studio"
     }
+
+    private var cleanVoice = false
 
     private fun chooseSplit() {
         val lengths = intArrayOf(30, 60, 90)
