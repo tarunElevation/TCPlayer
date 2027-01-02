@@ -124,6 +124,7 @@ class VideoEditorActivity : Activity() {
         root.addView(actionButton("▶  YouTube Shorts  •  9:16") { chooseAspect(9f / 16f, "YouTube Shorts 9:16") }, buttonParams())
         root.addView(actionButton("↔  Original Landscape") { chooseAspect(null, "Original") }, buttonParams())
         root.addView(actionButton("✨  Smart Auto Highlights") { analyzeHighlights() }, buttonParams())
+        root.addView(actionButton("✂  Auto Split for Shorts / Reels") { chooseSplit() }, buttonParams())
         root.addView(TextView(this).apply {
             text = "SMART EDITING  •  FREE ON-DEVICE TOOLS"
             textSize = 12f; typeface = Typeface.DEFAULT_BOLD
@@ -148,7 +149,18 @@ class VideoEditorActivity : Activity() {
             text = "Tip: Start Cut and End Cut create one segment. Use Next Cut to add another segment. Export joins all selected segments in order."
             textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(14), 0, 0)
         })
-        setContentView(root)
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.rgb(13, 17, 25))
+            addView(root)
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
+            val i = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            insets
+        }
+        setContentView(scroll)
     }
 
     private fun buttonParams() = LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) }
@@ -353,13 +365,13 @@ class VideoEditorActivity : Activity() {
         val items = pickedMergeUris.map { EditedMediaItem.Builder(MediaItem.fromUri(it)).setEffects(videoEffects()).setRemoveAudio(muteOriginalAudio).build() }
         exportComposition(compositionSequences(EditedMediaItemSequence(items)), "MXTC_Merged")
     }
-    private fun compositionSequences(videoSequence: EditedMediaItemSequence): List<EditedMediaItemSequence> {
+    private fun compositionSequences(videoSequence: EditedMediaItemSequence, musicLimitMs: Long = durationMs): List<EditedMediaItemSequence> {
         val result = mutableListOf(videoSequence)
         val soundtrack = musicUri
         if (soundtrack != null) {
             val musicItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(soundtrack).setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder().setEndPositionMs(durationMs).build()
+                    MediaItem.ClippingConfiguration.Builder().setEndPositionMs(musicLimitMs).build()
                 ).build()
             ).setRemoveVideo(true).build()
             result.add(EditedMediaItemSequence(listOf(musicItem)))
@@ -367,18 +379,82 @@ class VideoEditorActivity : Activity() {
         return result
     }
 
-    private fun exportComposition(sequences: List<EditedMediaItemSequence>, prefix: String) {
+    private fun chooseSplit() {
+        val lengths = intArrayOf(30, 60, 90)
+        var chosen = 1
+        AlertDialog.Builder(this).setTitle("Length of each clip (9:16)")
+            .setSingleChoiceItems(arrayOf("30 seconds", "60 seconds", "90 seconds"), chosen) { _, which -> chosen = which }
+            .setPositiveButton("Start") { _, _ -> startSplit(lengths[chosen]) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun startSplit(seconds: Int) {
+        chooseAspect(9f / 16f, "Reel / Shorts 9:16")
+        val maxSourceMs = (seconds * 1000L * editSpeed).toLong()
+        val count = ((durationMs + maxSourceMs - 1) / maxSourceMs).toInt()
+        exportPart(0, count)
+    }
+
+    private fun exportPart(index: Int, count: Int) {
+        if (index >= count) {
+            rangeText.text = "Done: $count clips saved."
+            return
+        }
+        val start = durationMs * index / count
+        val end = durationMs * (index + 1) / count
+        val clipped = MediaItem.Builder().setUri(source).setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()
+        ).build()
+        val item = EditedMediaItem.Builder(clipped).setEffects(videoEffects()).setRemoveAudio(muteOriginalAudio).build()
+        val outputMs = ((end - start) / editSpeed).toLong()
+        exportComposition(compositionSequences(EditedMediaItemSequence(listOf(item)), outputMs),
+            "MXTC_Part${index + 1}") { exportPart(index + 1, count) }
+        if (busy) rangeText.text = "Exporting clip ${index + 1} of $count. Please keep MXTC open."
+    }
+
+    private fun saveToGallery(file: File): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 29) return false
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, file.name)
+            put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/MXTC Studio")
+            put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        var uri: Uri? = null
+        return try {
+            uri = contentResolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)!!
+            contentResolver.openOutputStream(uri!!)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+            values.clear()
+            values.put(android.provider.MediaStore.Video.Media.IS_PENDING, 0)
+            contentResolver.update(uri!!, values, null, null)
+            file.delete()
+            true
+        } catch (_: Exception) {
+            uri?.let { contentResolver.delete(it, null, null) }
+            false
+        }
+    }
+
+    private fun exportComposition(sequences: List<EditedMediaItemSequence>, prefix: String, onDone: (() -> Unit)? = null) {
         if (busy) return
         busy = true
         startButton.isEnabled = false; endButton.isEnabled = false; nextButton.isEnabled = false; exportButton.isEnabled = false
         val output = outputFile(prefix)
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                busy = false
-                Toast.makeText(this@VideoEditorActivity, "Saved: ${output.name}", Toast.LENGTH_LONG).show()
-                rangeText.text = "Finished! Saved in MXTC Studio app folder. You can share it from Files."
-                startButton.isEnabled = true; endButton.isEnabled = true; nextButton.isEnabled = true
-                exportButton.isEnabled = cuts.isNotEmpty()
+                Thread {
+                    val inGallery = saveToGallery(output)
+                    runOnUiThread {
+                        if (isDestroyed) return@runOnUiThread
+                        busy = false
+                        val place = if (inGallery) "Gallery: Movies/MXTC Studio" else "MXTC Studio app folder"
+                        Toast.makeText(this@VideoEditorActivity, "Saved: ${output.name}", Toast.LENGTH_SHORT).show()
+                        rangeText.text = "Finished! Saved in $place"
+                        startButton.isEnabled = true; endButton.isEnabled = true; nextButton.isEnabled = true
+                        exportButton.isEnabled = cuts.isNotEmpty()
+                        onDone?.invoke()
+                    }
+                }.start()
             }
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                 busy = false
