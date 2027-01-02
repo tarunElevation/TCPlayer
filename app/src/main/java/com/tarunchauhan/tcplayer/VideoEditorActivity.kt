@@ -18,7 +18,7 @@ import android.widget.Toast
 import androidx.media3.common.MediaItem
 import androidx.media3.common.C
 import androidx.media3.common.audio.SpeedProvider
-import androidx.media3.effect.Effect
+import androidx.media3.common.Effect
 import androidx.media3.transformer.Effects
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
