@@ -28,6 +28,9 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
     private val searchButton = button("Search", search)
     private val settingsButton = button("Settings", settings)
     private val shareButton = button("Share", share)
+    private val profileButton = button("Profile") {
+        context.startActivity(android.content.Intent(context, ProfileActivity::class.java))
+    }
 
     init {
         setWillNotDraw(false)
@@ -46,11 +49,13 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         searchButton.measure(exact(56 * s), exact(56 * s))
         settingsButton.measure(exact(56 * s), exact(56 * s))
         shareButton.measure(exact(48 * s), exact(48 * s))
+        profileButton.measure(exact(210 * s), exact(66 * s))
         setMeasuredDimension(w, (146 * s).toInt())
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val s = width / 358f
+        profileButton.layout(0, 0, (210 * s).toInt(), (66 * s).toInt())
         searchButton.layout((238 * s).toInt(), 0, (294 * s).toInt(), (56 * s).toInt())
         settingsButton.layout((302 * s).toInt(), 0, width, (56 * s).toInt())
         shareButton.layout((286 * s).toInt(), (76 * s).toInt(), (334 * s).toInt(), (124 * s).toInt())
@@ -71,6 +76,47 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
     }
 
     private fun ring(c: Canvas, x: Float, y: Float, r: Float) = c.drawCircle(x, y, r, p)
+
+    private var photo = ProfileStore.photo(context)
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) {
+            photo = ProfileStore.photo(context)
+            invalidate()
+        }
+    }
+
+    private fun drawProfile(c: Canvas) {
+        val name = ProfileStore.name(context)
+        p.shader = null
+        p.style = Paint.Style.FILL
+        p.color = Color.parseColor("#4C1D95")
+        ring(c, 38f, 34f, 24f)
+        p.color = Color.WHITE
+        p.typeface = Typeface.DEFAULT_BOLD
+        val image = photo
+        if (image != null) {
+            c.save()
+            c.clipPath(Path().apply { addCircle(38f, 34f, 24f, Path.Direction.CW) })
+            c.drawBitmap(image, null, android.graphics.RectF(14f, 10f, 62f, 58f), p)
+            c.restore()
+        } else {
+            p.textSize = 22f
+            p.textAlign = Paint.Align.CENTER
+            c.drawText(name.take(1).uppercase(), 38f, 42f, p)
+            p.textAlign = Paint.Align.LEFT
+        }
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.5f
+        p.color = Color.parseColor("#8B5CF6")
+        ring(c, 38f, 34f, 24f)
+        p.style = Paint.Style.FILL
+        p.color = Color.WHITE
+        p.textSize = 15f
+        val n = p.breakText(name, true, 140f, null)
+        c.drawText(if (n < name.length) name.take(n) + "…" else name, 72f, 39f, p)
+    }
 
     override fun onDraw(c: Canvas) {
         c.scale(width / 358f, width / 358f)
@@ -96,6 +142,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         ring(c, 264f, 26f, 8f)
         c.drawLine(270f, 32f, 276f, 38f, p)
 
+        drawProfile(c)
         drawGear(c, p)
         paint(c, shareBox, "#2B2147", "#8B5CF6")
         p.style = Paint.Style.STROKE

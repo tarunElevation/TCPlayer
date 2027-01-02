@@ -110,6 +110,7 @@ class SettingsActivity : Activity() {
             setPadding(dp(4), 0, 0, dp(20))
         })
         val items = listOf(
+            Triple("Profile", "Your name and photo", "☺"),
             Triple("Playback", "Speed, seeking and resume behaviour", "▶"),
             Triple("Video & Decoder", "Video decoder information", "▣"),
             Triple("Audio", "Language, boost and sound options", "♫"),
@@ -173,6 +174,10 @@ class SettingsActivity : Activity() {
     }
 
     private fun openCategory(name: String) {
+        if (name == "Profile") {
+            startActivity(android.content.Intent(this, ProfileActivity::class.java))
+            return
+        }
         currentPage = name
         sections.clear()
         body.removeAllViews()
