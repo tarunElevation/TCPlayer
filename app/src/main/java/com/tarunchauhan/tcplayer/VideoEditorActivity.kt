@@ -16,6 +16,9 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.common.MediaItem
+import androidx.media3.common.C
+import androidx.media3.common.audio.SpeedProvider
+import androidx.media3.effect.Effect
 import androidx.media3.transformer.Effects
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
@@ -44,6 +47,10 @@ class VideoEditorActivity : Activity() {
     private var busy = false
     private var outputAspect: Float? = null
     private var aspectLabel = "Original"
+    private var editSpeed = 1f
+    private var muteOriginalAudio = false
+    private var musicUri: Uri? = null
+    private var musicName = "No music selected"
     private var transformer: Transformer? = null
     private val pickedMergeUris = mutableListOf<Uri>()
 
@@ -118,6 +125,22 @@ class VideoEditorActivity : Activity() {
         root.addView(actionButton("↔  Original Landscape") { chooseAspect(null, "Original") }, buttonParams())
         root.addView(actionButton("✨  Smart Auto Highlights") { analyzeHighlights() }, buttonParams())
         root.addView(TextView(this).apply {
+            text = "SMART EDITING  •  FREE ON-DEVICE TOOLS"
+            textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#28C7C7")); setPadding(0, dp(20), 0, dp(6))
+        })
+        root.addView(actionButton("⏱  Video Speed & Auto Pacing") { chooseSpeed() }, buttonParams())
+        root.addView(actionButton("♫  Add Background Music") { chooseMusic() }, buttonParams())
+        root.addView(actionButton("♪  Beat Sync Cut Suggestions") { suggestBeatCuts() }, buttonParams())
+        root.addView(actionButton("🔇  Toggle Original Video Audio") {
+            muteOriginalAudio = !muteOriginalAudio
+            Toast.makeText(this, if (muteOriginalAudio) "Original audio will be muted" else "Original audio will be kept", Toast.LENGTH_SHORT).show()
+        }, buttonParams())
+        root.addView(TextView(this).apply {
+            text = "Speed: 1.0×  •  $musicName"
+            textSize = 12f; setTextColor(Color.parseColor("#E8C47A")); setPadding(0, dp(4), 0, dp(8))
+        })
+        root.addView(TextView(this).apply {
             text = "Export: same source frame detail where possible • $aspectLabel"
             textSize = 12f; setTextColor(Color.parseColor("#E8C47A")); setPadding(0, dp(8), 0, 0)
         })
@@ -172,11 +195,65 @@ class VideoEditorActivity : Activity() {
     }
 
     private fun videoEffects(): Effects {
-        val ratio = outputAspect
-        val effects = if (ratio == null) emptyList() else listOf(
-            Presentation.createForAspectRatio(ratio, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
-        )
-        return Effects(emptyList(), effects)
+        val videoEffects = mutableListOf<Effect>()
+        outputAspect?.let {
+            videoEffects.add(Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+        }
+        val speedProvider = object : SpeedProvider {
+            override fun getSpeed(timeUs: Long): Float = editSpeed
+            override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+        }
+        val linked = Effects.createExperimentalSpeedChangingEffect(speedProvider)
+        val allVideoEffects = videoEffects.toMutableList()
+        allVideoEffects.add(linked.second)
+        return Effects(listOf(linked.first), allVideoEffects)
+    }
+
+    private fun chooseSpeed() {
+        val values = floatArrayOf(0.5f, 0.75f, 0.9f, 1f, 1.25f, 1.5f, 2f, 3f)
+        val labels = values.map { "${it}×" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Video speed")
+            .setItems(labels) { _, which ->
+                editSpeed = values[which]
+                Toast.makeText(this, "Export speed set to ${editSpeed}× with audio sync", Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun chooseMusic() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+        }
+        startActivityForResult(pick, 78)
+    }
+
+    private fun autoPacingPreset(sceneCount: Int): Float {
+        val minutes = (durationMs / 60000f).coerceAtLeast(0.5f)
+        val density = sceneCount / minutes
+        return when {
+            density >= 10f -> 1.25f
+            density <= 2.5f -> 0.9f
+            else -> 1f
+        }
+    }
+
+    private fun suggestBeatCuts() {
+        if (musicUri == null) {
+            Toast.makeText(this, "पहले Background Music चुनें", Toast.LENGTH_LONG).show()
+            chooseMusic()
+            return
+        }
+        val beatGrid = 2000L // 120 BPM guide; user can review and adjust these cuts.
+        val suggested = mutableListOf<Pair<Long, Long>>()
+        var start = 0L
+        while (start < durationMs && suggested.size < 24) {
+            val end = (start + beatGrid).coerceAtMost(durationMs)
+            if (end - start >= 500L) suggested.add(start to end)
+            start = end
+        }
+        cuts.clear()
+        cuts.addAll(suggested)
+        updateRange("Beat-grid draft: ${suggested.size} clips using a 120 BPM guide. Review before export.")
     }
 
     // Fully on-device scene-change scan. No upload, subscription or paid API.
@@ -228,7 +305,8 @@ class VideoEditorActivity : Activity() {
                 } else {
                     cuts.clear()
                     cuts.addAll(found)
-                    updateRange("Found ${found.size} highlight moments. Review the cuts, then Export Cut Video.")
+                    editSpeed = autoPacingPreset(found.size)
+                    updateRange("Found ${found.size} scene changes. Suggested pacing: ${editSpeed}×. Review before export.")
                     Toast.makeText(this, "${found.size} scene highlights selected", Toast.LENGTH_LONG).show()
                 }
             }
@@ -241,9 +319,9 @@ class VideoEditorActivity : Activity() {
             val clipped = MediaItem.Builder().setUri(source).setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()
             ).build()
-            EditedMediaItem.Builder(clipped).setEffects(videoEffects()).build()
+            EditedMediaItem.Builder(clipped).setEffects(videoEffects()).setRemoveAudio(muteOriginalAudio).build()
         }
-        exportComposition(listOf(EditedMediaItemSequence(items)), "MXTC_Cut")
+        exportComposition(compositionSequences(EditedMediaItemSequence(items)), "MXTC_Cut")
     }
     private fun chooseVideosToMerge() {
         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -254,6 +332,13 @@ class VideoEditorActivity : Activity() {
     @Deprecated("Legacy activity result for broad Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 78 && resultCode == RESULT_OK && data?.data != null) {
+            musicUri = data.data
+            try { contentResolver.takePersistableUriPermission(musicUri!!, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            musicName = musicUri?.lastPathSegment?.substringAfterLast('/') ?: "Selected music"
+            Toast.makeText(this, "Background music selected", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (requestCode == 77 && resultCode == RESULT_OK && data != null) {
             pickedMergeUris.clear()
             data.clipData?.let { clip -> for (i in 0 until clip.itemCount) pickedMergeUris.add(clip.getItemAt(i).uri) }
@@ -265,9 +350,23 @@ class VideoEditorActivity : Activity() {
         if (pickedMergeUris.size < 2) {
             Toast.makeText(this, "Choose at least two videos first", Toast.LENGTH_SHORT).show(); return
         }
-        val items = pickedMergeUris.map { EditedMediaItem.Builder(MediaItem.fromUri(it)).setEffects(videoEffects()).build() }
-        exportComposition(listOf(EditedMediaItemSequence(items)), "MXTC_Merged")
+        val items = pickedMergeUris.map { EditedMediaItem.Builder(MediaItem.fromUri(it)).setEffects(videoEffects()).setRemoveAudio(muteOriginalAudio).build() }
+        exportComposition(compositionSequences(EditedMediaItemSequence(items)), "MXTC_Merged")
     }
+    private fun compositionSequences(videoSequence: EditedMediaItemSequence): List<EditedMediaItemSequence> {
+        val result = mutableListOf(videoSequence)
+        val soundtrack = musicUri
+        if (soundtrack != null) {
+            val musicItem = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(soundtrack).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setEndPositionMs(durationMs).build()
+                ).build()
+            ).setRemoveVideo(true).build()
+            result.add(EditedMediaItemSequence(listOf(musicItem)))
+        }
+        return result
+    }
+
     private fun exportComposition(sequences: List<EditedMediaItemSequence>, prefix: String) {
         if (busy) return
         busy = true
