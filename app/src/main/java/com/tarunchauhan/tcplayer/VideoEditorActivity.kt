@@ -126,6 +126,7 @@ class VideoEditorActivity : Activity() {
         root.addView(actionButton("✨  Smart Auto Highlights") { analyzeHighlights() }, buttonParams())
         root.addView(actionButton("✂  Auto Split for Shorts / Reels") { chooseSplit() }, buttonParams())
         root.addView(actionButton("🤫  Remove Silence") { removeSilence() }, buttonParams())
+        root.addView(actionButton("🎨  Color: Auto / Cinematic") { chooseColor() }, buttonParams())
         root.addView(actionButton("🗣  Remove Filler Words") { removeFillers() }, buttonParams())
         root.addView(TextView(this).apply {
             text = "SMART EDITING  •  FREE ON-DEVICE TOOLS"
@@ -213,6 +214,7 @@ class VideoEditorActivity : Activity() {
         outputAspect?.let {
             videoEffects.add(Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
         }
+        videoEffects.addAll(colorEffects)
         val speedProvider = object : SpeedProvider {
             override fun getSpeed(timeUs: Long): Float = editSpeed
             override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
@@ -541,6 +543,78 @@ class VideoEditorActivity : Activity() {
             extractor.release()
         }
         return levels
+    }
+
+    private var colorEffects: List<Effect> = emptyList()
+
+    private fun rgb(r: Float, g: Float, b: Float): Effect = androidx.media3.effect.RgbAdjustment.Builder()
+        .setRedScale(r).setGreenScale(g).setBlueScale(b).build()
+
+    private fun saturation(value: Float): Effect = androidx.media3.effect.HslAdjustment.Builder()
+        .adjustSaturation(value).build()
+
+    private fun chooseColor() {
+        if (busy) return
+        AlertDialog.Builder(this).setTitle("Color look")
+            .setItems(arrayOf("Auto fix", "Cinematic", "Warm", "Black & White", "Original")) { _, which ->
+                when (which) {
+                    0 -> autoColor()
+                    1 -> applyColor("Cinematic", listOf(androidx.media3.effect.Contrast(0.12f), saturation(-8f), rgb(1.06f, 1f, 0.92f)))
+                    2 -> applyColor("Warm", listOf(rgb(1.1f, 1.02f, 0.9f)))
+                    3 -> applyColor("Black & White", listOf(saturation(-100f)))
+                    else -> applyColor("Original", emptyList())
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun applyColor(name: String, effects: List<Effect>) {
+        colorEffects = effects
+        if (cuts.isEmpty()) cuts.add(0L to durationMs)
+        updateRange("Color: $name. Tap Export Cut Video.")
+    }
+
+    private fun autoColor() {
+        busy = true
+        rangeText.text = "Checking colors…"
+        Thread {
+            var red = 0L
+            var green = 0L
+            var blue = 0L
+            var count = 0L
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(this, source)
+                for (i in 1..8) {
+                    val frame = retriever.getFrameAtTime(durationMs * i / 9 * 1000,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
+                    val small = android.graphics.Bitmap.createScaledBitmap(frame, 32, 32, true)
+                    val pixels = IntArray(1024)
+                    small.getPixels(pixels, 0, 32, 0, 0, 32, 32)
+                    for (p in pixels) {
+                        red += Color.red(p)
+                        green += Color.green(p)
+                        blue += Color.blue(p)
+                        count++
+                    }
+                }
+            } catch (_: Exception) {
+            } finally { try { retriever.release() } catch (_: Exception) {} }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                busy = false
+                if (count == 0L) {
+                    updateRange("Could not read video colors.")
+                    return@runOnUiThread
+                }
+                val r = (red.toFloat() / count).coerceAtLeast(1f)
+                val g = (green.toFloat() / count).coerceAtLeast(1f)
+                val b = (blue.toFloat() / count).coerceAtLeast(1f)
+                val gray = (r + g + b) / 3f
+                val exposure = (115f / gray).coerceIn(0.85f, 1.4f)
+                fun balance(v: Float) = (1f + (gray / v - 1f) * 0.6f).coerceIn(0.85f, 1.18f) * exposure
+                applyColor("Auto fix", listOf(rgb(balance(r), balance(g), balance(b))))
+            }
+        }.start()
     }
 
     private fun chooseSplit() {
