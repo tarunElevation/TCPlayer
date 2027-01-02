@@ -98,8 +98,65 @@ fun showBestScenes(activity: Activity, uri: Uri, player: () -> ExoPlayer?) {
             Unit
         }
     }
+    val allButtons = buttons + ("VISUAL SCENE CHANGES" to {
+        player()?.pause()
+        val wait = AlertDialog.Builder(activity).setTitle("SCANNING VIDEO")
+            .setMessage("Finding scene changes…").setCancelable(false)
+            .setNegativeButton("CANCEL", null).show()
+        thread {
+            val scenes = mutableListOf<Int>()
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(activity, uri)
+                val durationMs = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull() ?: 0L
+                var previous: IntArray? = null
+                var lastSceneMs = -10_000L
+                var t = 1000L
+                while (t < durationMs - 1000L && scenes.size < 12 && !activity.isDestroyed) {
+                    val frame = retriever.getFrameAtTime(
+                        t * 1000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    )
+                    if (frame != null) {
+                        val small = android.graphics.Bitmap.createScaledBitmap(frame, 24, 14, true)
+                        val pixels = IntArray(24 * 14)
+                        small.getPixels(pixels, 0, 24, 0, 0, 24, 14)
+                        small.recycle()
+                        if (!frame.isRecycled) frame.recycle()
+                        previous?.let { old ->
+                            var diff = 0L
+                            for (i in pixels.indices) {
+                                val a = pixels[i]; val b = old[i]
+                                val la = ((a shr 16 and 255) * 30 + (a shr 8 and 255) * 59 + (a and 255) * 11) / 100
+                                val lb = ((b shr 16 and 255) * 30 + (b shr 8 and 255) * 59 + (b and 255) * 11) / 100
+                                diff += kotlin.math.abs(la - lb)
+                            }
+                            val change = diff.toFloat() / (pixels.size * 255f)
+                            if (change > 0.24f && t - lastSceneMs >= 5000L) {
+                                scenes.add((t / 1000L).toInt())
+                                lastSceneMs = t
+                            }
+                        }
+                        previous = pixels
+                    }
+                    t += 1000L
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { retriever.release() } catch (_: Exception) {}
+            }
+            activity.runOnUiThread {
+                if (activity.isDestroyed) return@runOnUiThread
+                wait.dismiss()
+                if (scenes.isEmpty()) toast(activity, "No clear scene changes found")
+                else showList(activity, uri, scenes, player)
+            }
+        }
+        Unit
+    })
     AlertDialog.Builder(activity).setTitle("BEST SCENES")
-        .setView(scenePanel(activity, buttons))
+        .setView(scenePanel(activity, allButtons))
         .setNegativeButton("CLOSE", null).show()
 }
 
