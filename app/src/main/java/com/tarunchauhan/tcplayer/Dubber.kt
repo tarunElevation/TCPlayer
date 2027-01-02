@@ -43,7 +43,7 @@ class Dubber(
 
     init {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage("en").build()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(lang).build()
         player.addListener(this)
         status("MXTC AI STARTING")
         main.postDelayed({
