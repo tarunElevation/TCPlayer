@@ -158,6 +158,7 @@ class VideoEditorActivity : Activity() {
         root.addView(actionButton("🖼  Make Thumbnail") { makeThumbnail() }, buttonParams())
         root.addView(actionButton("🎯  Auto Reframe 9:16 (Face)") { autoReframe() }, buttonParams())
         root.addView(actionButton("🎨  Color: Auto / Cinematic") { chooseColor() }, buttonParams())
+        root.addView(actionButton("🌙  Low-Light Auto Enhance") { enhanceLowLight() }, buttonParams())
         root.addView(actionButton("🗣  Remove Filler Words") { removeFillers() }, buttonParams())
         root.addView(TextView(this).apply {
             text = "SMART EDITING  •  FREE ON-DEVICE TOOLS"
@@ -663,6 +664,57 @@ class VideoEditorActivity : Activity() {
                 val exposure = (115f / gray).coerceIn(0.85f, 1.4f)
                 fun balance(v: Float) = (1f + (gray / v - 1f) * 0.6f).coerceIn(0.85f, 1.18f) * exposure
                 applyColor("Auto fix", listOf(rgb(balance(r), balance(g), balance(b))))
+            }
+        }.start()
+    }
+
+
+    // Analyze several frames and apply a restrained exposure lift to dark footage.
+    private fun enhanceLowLight() {
+        if (busy) return
+        busy = true
+        rangeText.text = "Analyzing brightness and improving low-light footage…"
+        Thread {
+            var luminance = 0.0
+            var samples = 0
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(this, source)
+                for (i in 1..12) {
+                    val frame = retriever.getFrameAtTime(
+                        durationMs * i / 13 * 1000L,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    ) ?: continue
+                    val small = android.graphics.Bitmap.createScaledBitmap(frame, 32, 32, true)
+                    val pixels = IntArray(1024)
+                    small.getPixels(pixels, 0, 32, 0, 0, 32, 32)
+                    for (pixel in pixels) {
+                        luminance += (Color.red(pixel) * 0.2126 +
+                            Color.green(pixel) * 0.7152 + Color.blue(pixel) * 0.0722)
+                        samples++
+                    }
+                    if (small !== frame) small.recycle()
+                    if (!frame.isRecycled) frame.recycle()
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { retriever.release() } catch (_: Exception) {}
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                busy = false
+                if (samples == 0) {
+                    updateRange("Could not analyze this video's brightness.")
+                    return@runOnUiThread
+                }
+                val average = (luminance / samples).toFloat()
+                val gain = (112f / average.coerceAtLeast(1f)).coerceIn(1.0f, 1.75f)
+                colorEffects = if (gain <= 1.03f) emptyList() else listOf(
+                    rgb(gain, gain, gain),
+                    androidx.media3.effect.Contrast(0.08f)
+                )
+                if (cuts.isEmpty()) cuts.add(0L to durationMs)
+                updateRange("Low-light enhancement ready: exposure lift " + String.format(Locale.US, "%.2f", gain) + "×. Review and tap Export Cut Video.")
             }
         }.start()
     }
