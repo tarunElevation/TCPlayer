@@ -79,6 +79,7 @@ class PlayerActivity : Activity() {
     private var videoUri: Uri? = null
     private var subtitleUri: Uri? = null
     private var dubber: Dubber? = null
+    private var subMaker: SubMaker? = null
     private var uriKey: String = ""
     private var isTouchLocked = false
     private var isFastHolding = false
@@ -1232,8 +1233,35 @@ class PlayerActivity : Activity() {
             })
         }
         items.add("MXTC AI – OFF" to { dubber?.stop(); dubber = null })
+        items.add("AUTO SUBTITLE  •  English" to { startAutoSubtitle("en", null) })
+        items.add("AUTO SUBTITLE  •  हिंदी" to { startAutoSubtitle("hi", null) })
+        items.add("AUTO SUBTITLE  •  English → हिंदी" to { startAutoSubtitle("en", "hi") })
         items.add("LOAD EXTERNAL SUBTITLE  •  SRT / VTT / ASS" to { pickExternalSubtitle() })
         showAmoledOptions("AUDIO & SUBTITLES", items)
+    }
+
+    private fun startAutoSubtitle(speech: String, translateTo: String?) {
+        val source = videoUri ?: return
+        subMaker?.cancel()
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        subMaker = SubMaker(applicationContext, source, speech, translateTo,
+            { msg -> runOnUiThread { showHud(msg) } }) { file ->
+            runOnUiThread {
+                val exo = player
+                if (exo != null && videoUri == source) {
+                    val srt = Uri.fromFile(file)
+                    subtitleUri = srt
+                    val position = exo.currentPosition
+                    exo.setMediaItem(buildMediaItem(source, srt), position)
+                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setPreferredTextLanguage("en").build()
+                    exo.prepare()
+                    showHud("AUTO SUBTITLE READY")
+                }
+            }
+        }.also { it.start() }
     }
 
     private fun pickExternalSubtitle() {
@@ -1630,6 +1658,8 @@ class PlayerActivity : Activity() {
     private fun releasePlayer() {
         dubber?.stop()
         dubber = null
+        subMaker?.cancel()
+        subMaker = null
         saveProgress()
         releaseAudioEffects()
         releaseBoost()
