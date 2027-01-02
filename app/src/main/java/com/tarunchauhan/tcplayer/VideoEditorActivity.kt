@@ -82,7 +82,31 @@ class VideoEditorActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "Cut the parts you want, then join them into one video."
             textSize = 13f; setTextColor(Color.LTGRAY)
-            setPadding(0, dp(8), 0, dp(18))
+            setPadding(0, dp(8), 0, dp(12))
+        })
+        // Keep automatic social-video tools visible immediately on opening Studio.
+        root.addView(TextView(this).apply {
+            text = "AUTO REELS & SHORTS"
+            textSize = 13f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#E8C47A"))
+            setPadding(0, dp(6), 0, dp(6))
+        })
+        root.addView(actionButton("✂  Auto Cut Instagram Reels  •  9:16") {
+            chooseAspect(9f / 16f, "Instagram Reels 9:16")
+            chooseSplit()
+        }, buttonParams())
+        root.addView(actionButton("▶  Auto Cut YouTube Shorts  •  9:16") {
+            chooseAspect(9f / 16f, "YouTube Shorts 9:16")
+            chooseSplit()
+        }, buttonParams())
+        root.addView(actionButton("🎯  Smart Highlights → Reels") {
+            chooseAspect(9f / 16f, "Smart Reels 9:16")
+            analyzeHighlights()
+        }, buttonParams())
+        root.addView(TextView(this).apply {
+            text = "Choose automatic clip length; MXTC exports vertical 9:16 videos to Movies/MXTC Studio."
+            textSize = 11f; setTextColor(Color.LTGRAY)
+            setPadding(0, 0, 0, dp(14))
         })
         positionText = TextView(this).apply {
             text = "00:00 / ${time(durationMs)}"; textSize = 17f
