@@ -109,6 +109,9 @@ class Dubber(
                 if (stopped) created.close() else {
                     translator = created
                     status("MXTC AI READY")
+                    created.translate(text)
+                        .addOnSuccessListener { if (!stopped && mine == seq) speak(it) }
+                        .addOnFailureListener { if (!stopped && mine == seq) status("HINDI TRANSLATION FAILED") }
                 }
             }.addOnFailureListener {
                 created.close()
