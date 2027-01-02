@@ -16,6 +16,9 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Effects
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -38,6 +41,8 @@ class VideoEditorActivity : Activity() {
     private var startMs: Long? = null
     private val cuts = mutableListOf<Pair<Long, Long>>()
     private var busy = false
+    private var outputAspect: Float? = null
+    private var aspectLabel = "Original"
     private var transformer: Transformer? = null
     private val pickedMergeUris = mutableListOf<Uri>()
 
@@ -107,6 +112,14 @@ class VideoEditorActivity : Activity() {
         })
         root.addView(actionButton("＋  Choose Videos to Merge") { chooseVideosToMerge() }, buttonParams())
         root.addView(actionButton("⇄  Merge Selected Videos") { mergeSelected() }, buttonParams())
+        root.addView(actionButton("📱  Instagram Reel  •  9:16") { chooseAspect(9f / 16f, "Reel / Shorts 9:16") }, buttonParams())
+        root.addView(actionButton("▶  YouTube Shorts  •  9:16") { chooseAspect(9f / 16f, "YouTube Shorts 9:16") }, buttonParams())
+        root.addView(actionButton("↔  Original Landscape") { chooseAspect(null, "Original") }, buttonParams())
+        root.addView(actionButton("✨  Smart Auto Highlights") { analyzeHighlights() }, buttonParams())
+        root.addView(TextView(this).apply {
+            text = "Export: same source frame detail where possible • $aspectLabel"
+            textSize = 12f; setTextColor(Color.parseColor("#E8C47A")); setPadding(0, dp(8), 0, 0)
+        })
         root.addView(TextView(this).apply {
             text = "Tip: Start Cut and End Cut create one segment. Use Next Cut to add another segment. Export joins all selected segments in order."
             textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(14), 0, 0)
@@ -151,13 +164,83 @@ class VideoEditorActivity : Activity() {
         dir.mkdirs()
         return File(dir, "${prefix}_${System.currentTimeMillis()}.mp4")
     }
+    private fun chooseAspect(ratio: Float?, label: String) {
+        outputAspect = ratio
+        aspectLabel = label
+        Toast.makeText(this, "Output format: $label", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun videoEffects(): Effects {
+        val ratio = outputAspect
+        val effects = if (ratio == null) emptyList() else listOf(
+            Presentation.createForAspectRatio(ratio, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+        )
+        return Effects(emptyList(), effects)
+    }
+
+    // Fully on-device scene-change scan. No upload, subscription or paid API.
+    private fun analyzeHighlights() {
+        if (busy) return
+        rangeText.text = "Analyzing scenes on this device…"
+        Thread {
+            val found = mutableListOf<Pair<Long, Long>>()
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(this, source)
+                var previous: IntArray? = null
+                var lastChosen = -5000L
+                var t = 1000L
+                while (t < durationMs - 1800L && found.size < 8) {
+                    val frame = retriever.getFrameAtTime(t * 1000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    if (frame != null) {
+                        val small = android.graphics.Bitmap.createScaledBitmap(frame, 24, 14, true)
+                        val pixels = IntArray(24 * 14)
+                        small.getPixels(pixels, 0, 24, 0, 0, 24, 14)
+                        small.recycle()
+                        if (frame !== small && !frame.isRecycled) frame.recycle()
+                        val old = previous
+                        if (old != null) {
+                            var diff = 0L
+                            for (i in pixels.indices) {
+                                val a = pixels[i]; val b = old[i]
+                                val lumA = ((a shr 16 and 255) * 30 + (a shr 8 and 255) * 59 + (a and 255) * 11) / 100
+                                val lumB = ((b shr 16 and 255) * 30 + (b shr 8 and 255) * 59 + (b and 255) * 11) / 100
+                                diff += kotlin.math.abs(lumA - lumB)
+                            }
+                            val change = diff.toFloat() / (pixels.size * 255f)
+                            if (change > 0.24f && t - lastChosen >= 3000L) {
+                                val start = (t - 700L).coerceAtLeast(0L)
+                                val end = (start + 1800L).coerceAtMost(durationMs)
+                                if (end > start) { found.add(start to end); lastChosen = t }
+                            }
+                        }
+                        previous = pixels
+                    }
+                    t += 1000L
+                }
+            } catch (_: Exception) {
+            } finally { try { retriever.release() } catch (_: Exception) {} }
+            runOnUiThread {
+                if (found.isEmpty()) {
+                    rangeText.text = "No clear scene changes found. Add cuts manually with Start Cut / End Cut."
+                    Toast.makeText(this, "No highlights detected", Toast.LENGTH_LONG).show()
+                } else {
+                    cuts.clear()
+                    cuts.addAll(found)
+                    updateRange("Found ${found.size} highlight moments. Review the cuts, then Export Cut Video.")
+                    Toast.makeText(this, "${found.size} scene highlights selected", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     private fun exportCuts() {
         if (cuts.isEmpty() || busy) return
         val items = cuts.sortedBy { it.first }.map { (start, end) ->
             val clipped = MediaItem.Builder().setUri(source).setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()
             ).build()
-            EditedMediaItem.Builder(clipped).build()
+            EditedMediaItem.Builder(clipped).setEffects(videoEffects()).build()
         }
         exportComposition(listOf(EditedMediaItemSequence(items)), "MXTC_Cut")
     }
@@ -181,9 +264,10 @@ class VideoEditorActivity : Activity() {
         if (pickedMergeUris.size < 2) {
             Toast.makeText(this, "Choose at least two videos first", Toast.LENGTH_SHORT).show(); return
         }
-        val items = pickedMergeUris.map { EditedMediaItem.Builder(MediaItem.fromUri(it)).build() }
+        val items = pickedMergeUris.map { EditedMediaItem.Builder(MediaItem.fromUri(it)).setEffects(videoEffects()).build() }
         exportComposition(listOf(EditedMediaItemSequence(items)), "MXTC_Merged")
     }
+    @androidx.annotation.OptIn(UnstableApi::class)
     private fun exportComposition(sequences: List<EditedMediaItemSequence>, prefix: String) {
         if (busy) return
         busy = true
