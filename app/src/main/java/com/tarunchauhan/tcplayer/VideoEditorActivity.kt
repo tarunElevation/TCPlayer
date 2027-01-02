@@ -159,6 +159,7 @@ class VideoEditorActivity : Activity() {
         root.addView(actionButton("🎯  Auto Reframe 9:16 (Face)") { autoReframe() }, buttonParams())
         root.addView(actionButton("🎨  Color: Auto / Cinematic") { chooseColor() }, buttonParams())
         root.addView(actionButton("🌙  Low-Light Auto Enhance") { enhanceLowLight() }, buttonParams())
+        root.addView(actionButton("✂  AI Background Remove (Frame PNG)") { removeBackgroundFromFrame() }, buttonParams())
         root.addView(actionButton("🗣  Remove Filler Words") { removeFillers() }, buttonParams())
         root.addView(TextView(this).apply {
             text = "SMART EDITING  •  FREE ON-DEVICE TOOLS"
@@ -717,6 +718,92 @@ class VideoEditorActivity : Activity() {
                 updateRange("Low-light enhancement ready: exposure lift " + String.format(Locale.US, "%.2f", gain) + "×. Review and tap Export Cut Video.")
             }
         }.start()
+    }
+
+
+    // Creates a transparent PNG cutout from a representative frame using ML Kit's
+    // on-device selfie segmentation. This is a still-frame tool, not video export.
+    private fun removeBackgroundFromFrame() {
+        if (busy) return
+        busy = true
+        rangeText.text = "Separating foreground subject on this device…"
+        Thread {
+            var output: android.graphics.Bitmap? = null
+            var failure: String? = null
+            val retriever = android.media.MediaMetadataRetriever()
+            val segmenter = com.google.mlkit.vision.segmentation.Segmentation.getClient(
+                com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions.Builder()
+                    .setDetectorMode(com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
+                    .build()
+            )
+            try {
+                retriever.setDataSource(this, source)
+                val frame = retriever.getFrameAtTime(
+                    (durationMs / 2) * 1000L,
+                    android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                ) ?: throw IllegalStateException("Could not read a frame from this video")
+                val input = com.google.mlkit.vision.common.InputImage.fromBitmap(frame, 0)
+                val mask = com.google.android.gms.tasks.Tasks.await(segmenter.process(input))
+                val maskBuffer = mask.buffer
+                maskBuffer.rewind()
+                val maskWidth = mask.width
+                val maskHeight = mask.height
+                val sourcePixels = IntArray(frame.width * frame.height)
+                frame.getPixels(sourcePixels, 0, frame.width, 0, 0, frame.width, frame.height)
+                val resultPixels = IntArray(sourcePixels.size)
+                val confidence = FloatArray(maskWidth * maskHeight)
+                for (i in confidence.indices) confidence[i] = maskBuffer.float
+                for (y in 0 until frame.height) {
+                    val my = (y.toFloat() * maskHeight / frame.height).toInt().coerceIn(0, maskHeight - 1)
+                    for (x in 0 until frame.width) {
+                        val mx = (x.toFloat() * maskWidth / frame.width).toInt().coerceIn(0, maskWidth - 1)
+                        val alpha = (confidence[my * maskWidth + mx] * 255f).toInt().coerceIn(0, 255)
+                        resultPixels[y * frame.width + x] = (alpha shl 24) or (sourcePixels[y * frame.width + x] and 0x00FFFFFF)
+                    }
+                }
+                output = android.graphics.Bitmap.createBitmap(frame.width, frame.height, android.graphics.Bitmap.Config.ARGB_8888)
+                output!!.setPixels(resultPixels, 0, frame.width, 0, 0, frame.width, frame.height)
+                frame.recycle()
+            } catch (e: Exception) {
+                failure = e.message ?: "Segmentation failed"
+            } finally {
+                try { segmenter.close() } catch (_: Exception) {}
+                try { retriever.release() } catch (_: Exception) {}
+            }
+            val saved = output?.let { try { saveTransparentPng(it) } catch (e: Exception) { failure = e.message; null } }
+            output?.recycle()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                busy = false
+                if (saved == null) {
+                    updateRange("Background cutout failed: " + (failure ?: "Unknown error"))
+                } else {
+                    updateRange("Transparent subject PNG saved: $saved")
+                    Toast.makeText(this, "Background removed from selected frame", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun saveTransparentPng(bitmap: android.graphics.Bitmap): String {
+        val name = "MXTC_Cutout_" + System.currentTimeMillis() + ".png"
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MXTC Studio")
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create image in Gallery")
+            contentResolver.openOutputStream(uri)?.use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                ?: throw IllegalStateException("Could not write PNG")
+            return "Gallery/Pictures/MXTC Studio/$name"
+        }
+        val dir = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "MXTC Studio")
+        dir.mkdirs()
+        val file = File(dir, name)
+        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        return file.absolutePath
     }
 
     private var reframeEffect: Effect? = null
