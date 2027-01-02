@@ -78,6 +78,7 @@ class PlayerActivity : Activity() {
 
     private var videoUri: Uri? = null
     private var subtitleUri: Uri? = null
+    private var dubber: Dubber? = null
     private var uriKey: String = ""
     private var isTouchLocked = false
     private var isFastHolding = false
@@ -1224,6 +1225,13 @@ class PlayerActivity : Activity() {
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             showHud("SUBTITLES OFF")
         })
+        listOf("hi" to "हिंदी", "ta" to "தமிழ்", "te" to "తెలుగు", "bn" to "বাংলা", "mr" to "मराठी").forEach { (code, name) ->
+            items.add("MXTC AI – $name" to {
+                dubber?.stop()
+                dubber = playerView.player?.let { Dubber(applicationContext, it, code) { msg -> showHud(msg) } }
+            })
+        }
+        items.add("MXTC AI – OFF" to { dubber?.stop(); dubber = null })
         items.add("LOAD EXTERNAL SUBTITLE  •  SRT / VTT / ASS" to { pickExternalSubtitle() })
         showAmoledOptions("AUDIO & SUBTITLES", items)
     }
@@ -1620,6 +1628,8 @@ class PlayerActivity : Activity() {
     }
 
     private fun releasePlayer() {
+        dubber?.stop()
+        dubber = null
         saveProgress()
         releaseAudioEffects()
         releaseBoost()
