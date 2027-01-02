@@ -28,6 +28,7 @@ import androidx.media3.transformer.ExportResult
 import java.io.File
 import java.util.Locale
 
+@OptIn(UnstableApi::class)
 class VideoEditorActivity : Activity() {
     private lateinit var source: Uri
     private lateinit var timeline: SeekBar
@@ -267,7 +268,6 @@ class VideoEditorActivity : Activity() {
         val items = pickedMergeUris.map { EditedMediaItem.Builder(MediaItem.fromUri(it)).setEffects(videoEffects()).build() }
         exportComposition(listOf(EditedMediaItemSequence(items)), "MXTC_Merged")
     }
-    @androidx.annotation.OptIn(UnstableApi::class)
     private fun exportComposition(sequences: List<EditedMediaItemSequence>, prefix: String) {
         if (busy) return
         busy = true
