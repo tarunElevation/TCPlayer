@@ -195,6 +195,21 @@ class VideoEditorActivity : Activity() {
             insets
         }
         setContentView(scroll)
+        // Actions launched from the playback More Tools panel.
+        when (intent.getStringExtra("studio_action")) {
+            "instagram_reels" -> {
+                chooseAspect(9f / 16f, "Instagram Reels 9:16")
+                chooseSplit()
+            }
+            "youtube_shorts" -> {
+                chooseAspect(9f / 16f, "YouTube Shorts 9:16")
+                chooseSplit()
+            }
+            "smart_highlights" -> {
+                chooseAspect(9f / 16f, "Smart Highlights Reels 9:16")
+                analyzeHighlights()
+            }
+        }
     }
 
     private fun buttonParams() = LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) }
