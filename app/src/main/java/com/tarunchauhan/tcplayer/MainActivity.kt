@@ -227,6 +227,14 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        // Reuse the previously approved Google account without showing a new chooser.
+        GoogleSignIn.getLastSignedInAccount(this)?.let { account ->
+            getSharedPreferences("mxtc_player", MODE_PRIVATE).edit()
+                .putString("google_name", account.displayName ?: "")
+                .putString("google_email", account.email ?: "")
+                .putString("google_photo", account.photoUrl?.toString() ?: "")
+                .apply()
+        }
         val ui = getSharedPreferences("mxtc_player", MODE_PRIVATE)
         layoutMode = ui.getInt("home_layout", 0)
         viewModeFolders = ui.getBoolean("view_folders", false)

@@ -95,8 +95,8 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         searchButton.measure(exact(56 * s), exact(56 * s))
         settingsButton.measure(exact(56 * s), exact(56 * s))
         shareButton.measure(exact(48 * s), exact(48 * s))
-        profileAvatar.measure(exact(34 * s), exact(34 * s))
-        profileName.measure(exact(145 * s), exact(34 * s))
+        profileAvatar.measure(exact(36 * s), exact(36 * s))
+        profileName.measure(exact(138 * s), exact(36 * s))
         setMeasuredDimension(w, (146 * s).toInt())
     }
 
@@ -106,8 +106,8 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
         settingsButton.layout((302 * s).toInt(), 0, width, (56 * s).toInt())
         shareButton.layout((286 * s).toInt(), (76 * s).toInt(), (334 * s).toInt(), (124 * s).toInt())
         logoGesture.layout(0, (62 * s).toInt(), (232 * s).toInt(), (138 * s).toInt())
-        profileAvatar.layout((23 * s).toInt(), (7 * s).toInt(), (57 * s).toInt(), (41 * s).toInt())
-        profileName.layout((67 * s).toInt(), (7 * s).toInt(), (212 * s).toInt(), (41 * s).toInt())
+        profileAvatar.layout((40 * s).toInt(), (7 * s).toInt(), (76 * s).toInt(), (43 * s).toInt())
+        profileName.layout((84 * s).toInt(), (7 * s).toInt(), (222 * s).toInt(), (43 * s).toInt())
     }
 
 
@@ -120,7 +120,7 @@ class HomeHeader(context: Context, search: () -> Unit, share: () -> Unit, settin
                 .split(Regex("\\s+")).filter { it.isNotBlank() }
                 .joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
         }
-        profileName.text = accountName.ifBlank { "Connect Google" }
+        profileName.text = accountName.ifBlank { "Your profile" }
 
         val customPhoto = profilePrefs.getString("profile_photo_uri", "").orEmpty()
         val googlePhoto = profilePrefs.getString("google_photo", "").orEmpty()
